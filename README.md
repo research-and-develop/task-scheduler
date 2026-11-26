@@ -20,6 +20,8 @@ A zero-dependency task scheduler for Node.js, and the packages around it.
 
 Requires Node.js 24 (see `.nvmrc`). Consumers need 22.12+.
 
+House rules (design rules, naming conventions, testing) are in **[AGENTS.md](AGENTS.md)**.
+
 ```sh
 npm install
 npm run build          # tsc -b over all packages

@@ -14,9 +14,11 @@
 !/tsconfig.scripts.json
 !/vitest.config.ts
 
-# Docs
+# Docs and agent instructions
 !/README.md
 !/LICENSE
+!/AGENTS.md
+!/CLAUDE.md
 
 # CI workflows
 !/.github/
