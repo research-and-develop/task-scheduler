@@ -121,15 +121,10 @@ function parseDayToken(token: string, path: string): DayOfWeek {
     );
 }
 
+/** Days from `from` to `to`, inclusive. Ranges may wrap around the week: 'Fri-Mon' is Fri, Sat, Sun, Mon. */
 function dayRange(from: DayOfWeek, to: DayOfWeek): DayOfWeek[] {
-    const days: DayOfWeek[] = [];
-    // Ranges may wrap around the week: 'Fri-Mon' is Fri, Sat, Sun, Mon.
-    for (let day = from; ; day = ((day + 1) % 7) as DayOfWeek) {
-        days.push(day);
-        if (day === to) {
-            return days;
-        }
-    }
+    const length = ((to - from + 7) % 7) + 1;
+    return Array.from({ length }, (_, offset) => ((from + offset) % 7) as DayOfWeek);
 }
 
 /** Parses days of the week into sorted, unique day numbers (0 = Sunday). `undefined` means every day. */

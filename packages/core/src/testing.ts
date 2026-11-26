@@ -62,11 +62,8 @@ export function createFakeClock(start: Date | number = 0): FakeClock {
         const target = typeof time === 'number' ? time : time.getTime();
         await settle();
         let sameInstant = 0;
-        for (let fired = 0; ; fired++) {
-            const due = nextDue(target);
-            if (due === undefined) {
-                break;
-            }
+        let fired = 0;
+        for (let due = nextDue(target); due !== undefined; due = nextDue(target), fired++) {
             sameInstant = due.at <= now ? sameInstant + 1 : 0;
             if (sameInstant > MAX_TIMERS_AT_ONE_INSTANT || fired >= MAX_TIMERS_PER_ADVANCE) {
                 throw new Error(
