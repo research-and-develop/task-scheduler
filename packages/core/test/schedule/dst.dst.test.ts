@@ -1,0 +1,127 @@
+/**
+ * Runs once per zone in the DST Vitest projects (see vitest.config.ts), never in the UTC project.
+ *
+ * Rules under test:
+ * - a wall-clock time that doesn't exist (spring forward) runs at the shifted-forward instant, once;
+ * - a time that occurs twice (fall back) runs once, at its first occurrence;
+ * - `every` intervals are elapsed milliseconds and ignore DST.
+ */
+import { describe, expect, it } from 'vitest';
+import { nextRunAt } from '../../src/schedule/next-run.ts';
+import { parseSchedule } from '../../src/schedule/parse.ts';
+import { local, wall } from '../helpers/local.ts';
+import { sweep } from '../helpers/sweep.ts';
+
+interface ZoneCase {
+    /** Proves the zone is really applied: [local time that doesn't exist, the hour it shifts to]. */
+    guard: { date: [number, number, number, number, number]; shiftedHour: number };
+    spring?: { day: [number, number, number]; missing: [number, number]; runsAt: string };
+    fall?: { day: [number, number, number]; repeated: [number, number]; gapMs: number };
+}
+
+const ZONES: Record<string, ZoneCase> = {
+    'America/New_York': {
+        guard: { date: [2024, 3, 10, 2, 30], shiftedHour: 3 },
+        spring: { day: [2024, 3, 10], missing: [2, 30], runsAt: '2024-03-10 03:30:00' },
+        fall: { day: [2024, 11, 3], repeated: [1, 30], gapMs: 3_600_000 }
+    },
+    'Australia/Sydney': {
+        guard: { date: [2024, 10, 6, 2, 30], shiftedHour: 3 },
+        spring: { day: [2024, 10, 6], missing: [2, 30], runsAt: '2024-10-06 03:30:00' },
+        fall: { day: [2024, 4, 7], repeated: [2, 30], gapMs: 3_600_000 }
+    },
+    'Australia/Lord_Howe': {
+        // 30-minute DST: 02:00 jumps to 02:30; in April 02:00 falls back to 01:30.
+        guard: { date: [2024, 10, 6, 2, 15], shiftedHour: 2 },
+        spring: { day: [2024, 10, 6], missing: [2, 15], runsAt: '2024-10-06 02:45:00' },
+        fall: { day: [2024, 4, 7], repeated: [1, 45], gapMs: 1_800_000 }
+    },
+    'Asia/Kolkata': {
+        // No DST; +05:30. The guard checks the offset instead.
+        guard: { date: [2024, 1, 1, 0, 0], shiftedHour: 0 }
+    }
+};
+
+const zone = process.env.TZ ?? '';
+const config = ZONES[zone];
+const env = { random: () => 0 };
+
+/** Registers the test only where it applies, so zones without DST report no skipped tests. */
+const itIf = (applies: boolean) => (applies ? it : (() => {}) as unknown as typeof it);
+
+describe(`DST behaviour in ${zone}`, () => {
+    it('runs in the expected time zone', () => {
+        expect(config, `no DST cases for TZ=${zone}`).toBeDefined();
+        const { date, shiftedHour } = config!.guard;
+        expect(new Date(date[0], date[1] - 1, date[2], date[3], date[4]).getHours()).toBe(shiftedHour);
+        if (zone === 'Asia/Kolkata') {
+            expect(new Date(2024, 0, 1).getTimezoneOffset()).toBe(-330);
+        }
+    });
+
+    const spring = config?.spring;
+    itIf(spring !== undefined)('a daily time inside the spring-forward gap runs once, shifted forward', () => {
+        const [y, m, d] = spring!.day;
+        const [h, mi] = spring!.missing;
+        const schedule = parseSchedule({ hours: h, minutes: mi });
+        const first = nextRunAt(schedule, { after: local(y, m, d, 0) }, env)!;
+        expect(wall(first)).toBe(spring!.runsAt);
+        const second = nextRunAt(schedule, { after: first }, env)!;
+        expect(wall(second)).toBe(wall(local(y, m, d + 1, h, mi)));
+    });
+
+    itIf(spring !== undefined)('every-minute runs through the gap without duplicates', () => {
+        const [y, m, d] = spring!.day;
+        const schedule = parseSchedule({ minutes: '*' });
+        let at = local(y, m, d, 0);
+        const seen = new Set<number>();
+        for (let i = 0; i < 6 * 60; i++) {
+            const next = nextRunAt(schedule, { after: at }, env)!;
+            expect(next).toBeGreaterThan(at);
+            expect(seen.has(next)).toBe(false);
+            seen.add(next);
+            at = next;
+        }
+    });
+
+    const fall = config?.fall;
+    itIf(fall !== undefined)('a repeated time runs once, at its first occurrence', () => {
+        const [y, m, d] = fall!.day;
+        const [h, mi] = fall!.repeated;
+        const schedule = parseSchedule({ hours: h, minutes: mi });
+        const first = nextRunAt(schedule, { after: local(y, m, d, 0) }, env)!;
+        expect(wall(first)).toBe(wall(local(y, m, d, h, mi)));
+        // The same wall time comes round again gapMs later; it must not run twice.
+        const second = nextRunAt(schedule, { after: first }, env)!;
+        expect(second - first).toBeGreaterThan(fall!.gapMs);
+        expect(wall(second)).toBe(wall(local(y, m, d + 1, h, mi)));
+        // Starting inside the second pass of the repeated hour also skips to tomorrow.
+        const insideSecondPass = first + fall!.gapMs - 60_000;
+        expect(wall(nextRunAt(schedule, { after: insideSecondPass }, env))).toBe(wall(local(y, m, d + 1, h, mi)));
+    });
+
+    it('intervals ignore DST: always exactly the elapsed time', () => {
+        const schedule = parseSchedule({ every: '1h' });
+        for (let after = local(2024, 1, 1); after < local(2024, 12, 31); after += 86_400_000 * 3 + 12_345) {
+            expect(nextRunAt(schedule, { after }, env)! - after).toBe(3_600_000);
+        }
+    });
+
+    it('windows on transition days stay inside the window and move forward', () => {
+        const days = [spring?.day, fall?.day].filter(Boolean) as [number, number, number][];
+        const schedule = parseSchedule({ between: '01:00-04:00' });
+        for (const [y, m, d] of days) {
+            for (let hour = 0; hour < 24; hour++) {
+                const after = local(y, m, d, hour);
+                const at = nextRunAt(schedule, { after }, { random: () => 0.5 })!;
+                expect(at).toBeGreaterThan(after);
+                expect(at - after).toBeLessThan(2 * 86_400_000);
+            }
+        }
+    });
+
+    it('sweep over 2024: terminates, moves forward, fits, skips nothing', { timeout: 30_000 }, () => {
+        const stride = (5 * 3600 + 7 * 60 + 11) * 1000 + 7;
+        expect(sweep(local(2024, 1, 1), local(2024, 12, 31), stride).checks).toBeGreaterThan(10_000);
+    });
+});

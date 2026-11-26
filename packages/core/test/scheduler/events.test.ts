@@ -1,0 +1,144 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ErrorCode } from '../../src/errors.ts';
+import { makeScheduler } from '../helpers/scheduler.ts';
+
+describe('events and logging', () => {
+    it('emits lifecycle, task and run events in order', async () => {
+        const { scheduler, clock } = makeScheduler();
+        const seen: string[] = [];
+        for (const event of [
+            'scheduler:started', 'scheduler:stopping', 'scheduler:stopped',
+            'task:added', 'task:scheduled', 'run:started', 'run:finished', 'run:log'
+        ] as const) {
+            scheduler.on(event, () => void seen.push(event));
+        }
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, action: ctx => ctx.log('hello') });
+        await scheduler.start();
+        await clock.advance('1s');
+        await scheduler.stop();
+        expect(seen).toEqual([
+            'task:added',
+            'scheduler:started', 'task:scheduled',
+            'run:started', 'run:log', 'run:finished', 'task:scheduled',
+            'scheduler:stopping', 'scheduler:stopped'
+        ]);
+    });
+
+    it('run:finished carries the complete record', async () => {
+        const { scheduler, clock } = makeScheduler();
+        const finished = vi.fn();
+        scheduler.on('run:finished', finished);
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => new Error('bad') });
+        await scheduler.start();
+        await clock.advance('1s');
+        expect(finished).toHaveBeenCalledWith(
+            expect.objectContaining({ task: 'a', outcome: 'failure', exitCode: 1, error: expect.objectContaining({ message: 'bad' }) })
+        );
+    });
+
+    it('on() returns an unsubscribe function', async () => {
+        const { scheduler, clock } = makeScheduler();
+        const listener = vi.fn();
+        const off = scheduler.on('run:started', listener);
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => 1 });
+        await scheduler.start();
+        await clock.advance('1s');
+        off();
+        await clock.advance('1s');
+        expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('a throwing listener is reported and does not break runs or other listeners', async () => {
+        const { scheduler, clock, errors } = makeScheduler();
+        const other = vi.fn();
+        scheduler.on('run:started', () => {
+            throw new Error('listener bug');
+        });
+        scheduler.on('run:started', other);
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => 1 });
+        await scheduler.start();
+        await clock.advance('1s');
+        expect(other).toHaveBeenCalledTimes(1);
+        expect((await scheduler.history())[0]?.outcome).toBe('success');
+        expect(errors[0]).toMatchObject({ code: ErrorCode.INTERNAL, message: expect.stringMatching(/"run:started" event listener threw/) });
+    });
+
+    it('a throwing scheduler:error listener cannot cause a loop', async () => {
+        const { scheduler, clock } = makeScheduler();
+        scheduler.on('scheduler:error', () => {
+            throw new Error('error listener bug');
+        });
+        scheduler.on('run:started', () => {
+            throw new Error('first bug');
+        });
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => 1 });
+        await scheduler.start();
+        await clock.advance('3s');
+        expect(scheduler.get('a')?.runCount).toBe(3);
+    });
+
+    it('sends ctx.log() entries to the logger with task and run, including meta for routing', async () => {
+        const { scheduler, clock, logs } = makeScheduler();
+        scheduler.add({
+            name: 'notify',
+            schedule: { every: '1s' },
+            action: ctx => ctx.log({ level: 'warn', message: 'rate limit hit', meta: { type: 'telegram' } })
+        });
+        await scheduler.start();
+        await clock.advance('1s');
+        expect(logs).toContainEqual(
+            expect.objectContaining({ level: 'warn', message: 'rate limit hit', task: 'notify', runId: 'run-1', meta: { type: 'telegram' } })
+        );
+    });
+
+    it('an async logger is awaited by ctx.log(), and a failing logger is reported, not thrown', async () => {
+        const delivered: string[] = [];
+        const { scheduler, clock, errors } = makeScheduler({
+            logger: {
+                log: async entry => {
+                    if (entry.message === 'explode') throw new Error('sink down');
+                    await new Promise(resolve => setImmediate(resolve));
+                    delivered.push(entry.message);
+                }
+            }
+        });
+        const order: string[] = [];
+        scheduler.add({
+            name: 'a',
+            schedule: { every: '1s' },
+            action: async ctx => {
+                await ctx.log('first');
+                order.push(`after log, delivered=${delivered.includes('first')}`);
+                await ctx.log('explode');
+                return 'still fine';
+            }
+        });
+        await scheduler.start();
+        await clock.advance('1s');
+        expect(order).toEqual(['after log, delivered=true']);
+        expect((await scheduler.history())[0]?.outcome).toBe('success');
+        expect(errors.some(e => /logger failed/.test(e.message))).toBe(true);
+    });
+
+    it('logs failures at error level by default', async () => {
+        const { scheduler, clock, logs } = makeScheduler();
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => { throw new Error('kaput'); } });
+        await scheduler.start();
+        await clock.advance('1s');
+        expect(logs).toContainEqual(expect.objectContaining({ level: 'error', task: 'a', message: expect.stringMatching(/failure: kaput/) }));
+    });
+
+    it('a failing store is reported and scheduling continues', async () => {
+        const { scheduler, clock, errors } = makeScheduler({
+            store: {
+                recordRun: () => Promise.reject(new Error('disk full')),
+                listRuns: () => []
+            }
+        });
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => 1 });
+        await scheduler.start();
+        await clock.advance('2s');
+        expect(scheduler.get('a')?.runCount).toBe(2);
+        expect(errors.filter(e => /store failed/.test(e.message))).toHaveLength(2);
+    });
+});

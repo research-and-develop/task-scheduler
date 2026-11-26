@@ -1,0 +1,38 @@
+import { dayOfWeek, secondsOfDay, toWallClock } from '../time/calendar.ts';
+import { assertNever } from '../util/invariant.ts';
+import type { Schedule } from './types.ts';
+
+/**
+ * Whether an instant is a time the schedule may run at, judged by its local wall-clock reading.
+ * - once: exactly the scheduled instant;
+ * - interval: always true (it depends on when the previous run finished, not on the clock);
+ * - cron: on a whole second whose fields all match;
+ * - window: on a whole second inside an allowed day's window.
+ * Instants shifted by a DST gap (02:30 running at 03:30) don't match their original wall time.
+ */
+export function matches(schedule: Schedule, ms: number): boolean {
+    switch (schedule.kind) {
+        case 'once':
+            return ms === schedule.at;
+        case 'interval':
+            return true;
+        case 'cron': {
+            if (ms % 1000 !== 0) return false;
+            const wall = toWallClock(ms);
+            return (
+                schedule.daysOfWeek.includes(dayOfWeek(wall)) &&
+                schedule.hours.includes(wall.hours) &&
+                schedule.minutes.includes(wall.minutes) &&
+                schedule.seconds.includes(wall.seconds)
+            );
+        }
+        case 'window': {
+            if (ms % 1000 !== 0) return false;
+            const wall = toWallClock(ms);
+            const sec = secondsOfDay(wall);
+            return schedule.daysOfWeek.includes(dayOfWeek(wall)) && sec >= schedule.startSec && sec <= schedule.endSec;
+        }
+        default:
+            return assertNever(schedule, 'Unknown schedule kind');
+    }
+}

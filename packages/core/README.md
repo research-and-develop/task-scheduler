@@ -1,0 +1,194 @@
+# @research-and-develop/task-scheduler
+
+A zero-dependency task scheduler for Node.js, written in TypeScript.
+
+- **Schedules:** fixed intervals, cron-like wall-clock times, a random time inside a daily window (to look human), and one-off times.
+- **Task chains:** a task can run `after` another one and receives that task's result.
+- **Safe by construction:** schedules are validated when you add a task, every search for the next run is bounded, timers handle any delay, and a failing task never takes the scheduler down.
+- **Observable:** typed events for every run, structured logging, and run history.
+- **Testable:** a fake clock lets you test your schedules in milliseconds.
+
+Requires Node.js 22.12 or newer. ESM, and also `require()`-able from CommonJS.
+
+```sh
+npm install @research-and-develop/task-scheduler
+```
+
+## Quick start
+
+```ts
+import { createScheduler } from '@research-and-develop/task-scheduler';
+
+const scheduler = createScheduler()
+    .add({
+        name: 'fetch-rates',
+        schedule: { every: '5m' },
+        runOnStart: true,
+        timeout: '30s',
+        action: async ctx => fetchRates({ signal: ctx.signal })
+    })
+    .add({
+        name: 'save-rates',
+        after: 'fetch-rates',
+        action: ctx => saveRates(ctx.input) // the result of fetch-rates
+    });
+
+scheduler.on('run:finished', run => {
+    if (run.outcome !== 'success') notifyOps(`${run.task} ${run.outcome}: ${run.error?.message}`);
+});
+
+await scheduler.start();
+process.on('SIGTERM', () => scheduler.stop());
+```
+
+## Schedules
+
+| Schedule | Runs |
+|---|---|
+| `{ every: '5m' }` | 5 minutes after the previous run *finished*. Accepts ms (`300000`, `'300000'`) or units: `ms`, `s`, `m`, `h`, `d`, `w`, combined like `'1h30m'`. The first run is one interval after `start()`. |
+| `{ hours: 9 }` | Daily at 09:00:00. |
+| `{ hours: '9,17', days: 'weekdays' }` | At 09:00 and 17:00, Monday to Friday. |
+| `{ minutes: '*/15' }` | Every quarter hour, at second 0. |
+| `{ days: 'Sun', hours: 23, minutes: 59, seconds: 59 }` | Once a week. |
+| `{ between: '09:00-11:30', days: 'Mon,Wed,Fri' }` | Once per allowed day, at a random second inside the window (both ends inclusive). |
+| `{ at: '2026-12-31T23:00:00Z' }` | Once. Also takes a `Date` or epoch ms. A time already in the past never runs. |
+
+**Cron-like fields** (`seconds`, `minutes`, `hours`) take a number, an array of numbers, or a string. A string can use `*`, lists (`0,30`), ranges (`9-17`) and steps (`*/15`, `10-50/10`).
+
+**Default rule for missing fields:**
+- Fields *finer* than the finest one you give default to 0, so `{ hours: 9 }` is 09:00:00, not "every second during 9 o'clock".
+- Fields *coarser* than the finest one you give default to every value.
+
+**`days`** takes:
+- comma-separated full names (`Monday`), 3-letter names (`Mon`) or 2-letter names (`Mo`), in any case;
+- ranges (`Mon-Fri`, `Fri-Mon`);
+- numbers 0-7 (0 and 7 are Sunday), `'*'`, `'weekdays'`, `'weekends'`;
+- an array of any of the above.
+
+Invalid values throw a `ScheduleError` from `add()`, with a `path` such as `schedule.hours`.
+
+**Previewing a schedule:**
+
+```ts
+import { nextRun } from '@research-and-develop/task-scheduler';
+nextRun({ hours: 9, days: 'weekdays' }); // → Date of the next weekday 09:00
+```
+
+### Time zones and daylight saving
+
+Schedules use the process's local time (`TZ`):
+- **Time skipped by a spring-forward change:** a wall-clock time that doesn't exist that day (02:30 when clocks jump from 02:00 to 03:00) runs once, at the shifted instant (03:30).
+- **Time repeated by a fall-back change:** a wall-clock time that happens twice runs once, at its first occurrence.
+- **Intervals:** `every` measures elapsed time and ignores DST.
+
+## Tasks
+
+```ts
+scheduler.add({
+    name: 'report',          // unique, 1-80 chars of letters, digits, _ . : -
+    schedule: { hours: 7 },  // or `after: 'other-task'`; one of the two is required
+    runOnStart: true,        // also run once when the scheduler starts (schedule tasks only)
+    args: { to: 'ops' },     // → ctx.args
+    group: 'reports',        // free-form label
+    timeout: '2m',           // fail as 'timeout' and abort ctx.signal after this long
+    action: async ctx => { /* ... */ }
+});
+```
+
+**The action receives `ctx`:**
+- `ctx.args`: the task's `args`.
+- `ctx.input`: the parent's result, for tasks with `after`.
+- `ctx.signal`: an `AbortSignal`, aborted on timeout or stop. Pass it to `fetch`, timers and similar.
+- `ctx.run`: `{ id, trigger, scheduledFor, startedAt }`. `trigger` is `'schedule'`, `'startup'` or `'dependency'`.
+- `ctx.chain`: the parent runs that led here, nearest first, each with its `result`.
+- `ctx.log(message | { level, message, meta })`: structured logging, awaited by the logger.
+
+**How a run ends:**
+- Returning a value means success.
+- Throwing, or returning an `Error`, means failure. The run's `exitCode` comes from the error's `exitCode` if it has one, otherwise 1. `TaskFailure` lets you set it explicitly.
+- A failed parent doesn't trigger its children.
+
+**Overlapping runs:**
+- A scheduled task plans its next run only after the current one finishes, so it never overlaps itself.
+- A dependent task whose previous run is still going is skipped, and `run:skipped` is emitted.
+
+## Scheduler
+
+```ts
+const scheduler = createScheduler({
+    logger,             // default consoleLogger() (info and above); silentLogger to mute
+    store,              // run history; default in-memory, historyLimit runs per task (default 100)
+    gracePeriod: '30s', // how long stop() waits for running tasks before cancelling them
+    clock, random, createId // injectable for tests
+});
+```
+
+**Methods:**
+- `add(task)`: chainable. Throws on invalid input or a duplicate name.
+- `start()`: checks that every `after` names an existing task and that there are no loops, then starts.
+- `stop({ gracePeriod })`: stops planning, waits for running tasks, then cancels the rest (`outcome: 'cancelled'`). Also available as `await using scheduler = ...`.
+- `get(name)` and `list()`: snapshots with `status`, `runCount`, `nextRunAt` and `lastRun`.
+- `history({ task, outcome, limit })`: finished runs, newest first.
+- `on(event, listener)`: returns an unsubscribe function.
+
+**Events:**
+- `scheduler:started`, `scheduler:stopping`, `scheduler:stopped`
+- `scheduler:error`: problems outside a run, such as a logger, store or listener that failed.
+- `task:added`, `task:scheduled`
+- `run:started`, `run:finished`, `run:skipped`, `run:log`
+
+Run records are JSON-safe.
+
+**Logging** goes through one `Logger` per scheduler: `{ log(entry) }`. An entry has `time`, `level`, `message`, and optionally `task`, `runId` and `meta`. Route on `meta` to send some entries elsewhere:
+
+```ts
+const logger = {
+    async log(entry) {
+        console.log(entry.level, entry.task ?? '', entry.message);
+        if (entry.meta?.type === 'telegram') await sendTelegram(entry.message);
+    }
+};
+// inside an action:
+await ctx.log({ level: 'warn', message: 'rate limit hit', meta: { type: 'telegram' } });
+```
+
+## Testing your schedules
+
+```ts
+import { createFakeClock, seededRandom } from '@research-and-develop/task-scheduler/testing';
+
+const clock = createFakeClock(new Date(2026, 0, 5, 8, 0));
+const scheduler = createScheduler({ clock, random: seededRandom(1) }).add(task);
+await scheduler.start();
+await clock.advance('1d'); // fires every due timer in order; no real waiting
+```
+
+## TypeScript
+
+Types are included. Your project needs `@types/node`, since the public types use Node's `AbortSignal` and `AsyncDisposable`.
+
+## Migrating from the previous scheduler
+
+| Before | Now |
+|---|---|
+| `TaskScheduler.getInstance(opts).add(...)` | `createScheduler(opts).add(...)`, then `await scheduler.start()` |
+| `runAt: { interval: ms }` | `schedule: { every: ms }` |
+| `runAt: { days, hours, minutes, seconds }` | `schedule: { days, hours, minutes, seconds }`. Missing finer fields now default to 0. |
+| `runAt: { timeBetween: '09:00-11:00', days }` | `schedule: { between: '09:00-11:00', days }` |
+| `immediate: true` | `runOnStart: true` |
+| `dependsOn: 'parent'` | `after: 'parent'`. It can't be combined with `schedule` or `runOnStart`. |
+| `actionArgs` | `args` |
+| `action(actionArgs, dependArgs, schedulerArgs)` | `action(ctx)`: `ctx.args`, `ctx.input`, `ctx.chain`, `ctx.log` |
+| `schedulerArgs.executionChain` | `ctx.chain` (nearest parent first, with `result`) |
+| `onError(taskOrError)` | `on('run:finished', run => run.outcome !== 'success' && ...)` and `on('scheduler:error', ...)` |
+| `onLog({ type: 'telegram', ... })` | A `logger` that routes on `entry.meta.type`, with `ctx.log({ ..., meta: { type: 'telegram' } })` |
+| Single-letter days (`M`, `T`, `R`, ...) | Use 2- or 3-letter names (`Mo`, `Tue`, ...). Single letters were ambiguous. |
+
+`add()` names the replacement if you pass an old option such as `runAt`, `immediate` or `dependsOn`.
+
+**Behaviour that changed:**
+- Invalid schedules and tasks throw from `add()` instead of failing later.
+- Returned and thrown errors both count as failures.
+- A run-on-start task that throws is no longer retried in a loop.
+- Delays over 24.8 days work.
+- Schedulers are independent instances: there's no singleton and no global logger.

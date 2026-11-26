@@ -1,0 +1,57 @@
+{
+    "name": "@research-and-develop/task-scheduler",
+    "version": "0.1.0",
+    "description": "Zero-dependency Node.js task scheduler: intervals, cron-like schedules, random time windows and dependent task chains. Written in TypeScript.",
+    "keywords": [
+        "scheduler",
+        "task-scheduler",
+        "job-scheduler",
+        "cron",
+        "interval",
+        "jobs",
+        "tasks",
+        "typescript"
+    ],
+    "author": "research-and-develop",
+    "license": "ISC",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/research-and-develop/task-scheduler.git",
+        "directory": "packages/core"
+    },
+    "homepage": "https://github.com/research-and-develop/task-scheduler/tree/master/packages/core#readme",
+    "bugs": {
+        "url": "https://github.com/research-and-develop/task-scheduler/issues"
+    },
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./testing": {
+            "types": "./dist/testing.d.ts",
+            "default": "./dist/testing.js"
+        },
+        "./package.json": "./package.json"
+    },
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE",
+        "CHANGELOG.md"
+    ],
+    "sideEffects": false,
+    "engines": {
+        "node": ">=22.12"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "build": "tsc -b",
+        "typecheck": "tsc -p tsconfig.test.json",
+        "prepack": "tsc -b",
+        "prepublishOnly": "npm run typecheck && cd ../.. && npx vitest run --project core"
+    }
+}

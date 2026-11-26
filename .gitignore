@@ -10,7 +10,8 @@
 !/package.json
 !/package-lock.json
 !/tsconfig.json
-!/tsconfig.test.json
+!/tsconfig.base.json
+!/tsconfig.scripts.json
 !/vitest.config.ts
 
 # Docs
@@ -22,13 +23,25 @@
 !/.github/workflows/
 !/.github/workflows/*.yml
 
-# Source and tests: TypeScript only, at any depth
-!/src/
-!/src/**/
-!/src/**/*.ts
-!/tests/
-!/tests/**/
-!/tests/**/*.ts
+# Repo scripts (run directly by Node)
+!/scripts/
+!/scripts/*.ts
+
+# Workspace packages: config, docs, and TypeScript sources/tests at any depth
+!/packages/
+!/packages/*/
+!/packages/*/package.json
+!/packages/*/tsconfig.json
+!/packages/*/tsconfig.test.json
+!/packages/*/README.md
+!/packages/*/LICENSE
+!/packages/*/CHANGELOG.md
+!/packages/*/src/
+!/packages/*/src/**/
+!/packages/*/src/**/*.ts
+!/packages/*/test/
+!/packages/*/test/**/
+!/packages/*/test/**/*.ts
 
 # Scratch space for one-off investigations, even inside an allowed directory
 **/tmp/

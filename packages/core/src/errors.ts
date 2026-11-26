@@ -1,0 +1,73 @@
+/** Machine-readable error codes. Compare against these instead of matching messages. */
+export const ErrorCode = {
+    /** A task definition is malformed (bad name, missing action, unknown option, ...). */
+    INVALID_TASK: 'INVALID_TASK',
+    /** A task with the same name was already added. */
+    DUPLICATE_TASK: 'DUPLICATE_TASK',
+    /** A task's `after` names a task that doesn't exist. */
+    UNKNOWN_PARENT: 'UNKNOWN_PARENT',
+    /** Tasks depend on each other in a loop. */
+    DEPENDENCY_CYCLE: 'DEPENDENCY_CYCLE',
+    /** A schedule is malformed (bad field value, mixed schedule kinds, ...). */
+    INVALID_SCHEDULE: 'INVALID_SCHEDULE',
+    /** A duration (`'5m'`, `3000`, ...) can't be parsed. */
+    INVALID_DURATION: 'INVALID_DURATION',
+    /** A schedule has no future occurrence within the search horizon. */
+    NO_NEXT_RUN: 'NO_NEXT_RUN',
+    /** An operation isn't allowed in the scheduler's current state (e.g. start twice). */
+    INVALID_STATE: 'INVALID_STATE',
+    /** A task fired far more often than any schedule allows and was disabled. */
+    RUNAWAY_TASK: 'RUNAWAY_TASK',
+    /** A run exceeded its task's `timeout`. */
+    TIMEOUT: 'TIMEOUT',
+    /** A run was cancelled because the scheduler stopped. */
+    CANCELLED: 'CANCELLED',
+    /** Something outside a run failed (store, logger, event listener). */
+    INTERNAL: 'INTERNAL'
+} as const;
+
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+export interface TaskSchedulerErrorOptions extends ErrorOptions {
+    /** The task the error concerns, when there is one. */
+    task?: string;
+}
+
+/** Base class for every error the scheduler throws or reports. */
+export class TaskSchedulerError extends Error {
+    readonly code: ErrorCode;
+    readonly task: string | undefined;
+
+    constructor(code: ErrorCode, message: string, options: TaskSchedulerErrorOptions = {}) {
+        super(message, options.cause === undefined ? undefined : { cause: options.cause });
+        this.name = 'TaskSchedulerError';
+        this.code = code;
+        this.task = options.task;
+    }
+}
+
+/** A schedule (or one of its fields) is invalid. `path` points at the offending input, e.g. `schedule.hours`. */
+export class ScheduleError extends TaskSchedulerError {
+    readonly path: string;
+
+    constructor(code: ErrorCode, message: string, path: string, options: TaskSchedulerErrorOptions = {}) {
+        super(code, `${path}: ${message}`, options);
+        this.name = 'ScheduleError';
+        this.path = path;
+    }
+}
+
+/**
+ * Throw (or return) this from an action to fail a run with a specific exit code.
+ * Any other thrown or returned `Error` also fails the run, with `exitCode` 1
+ * unless it carries a numeric `exitCode` property.
+ */
+export class TaskFailure extends Error {
+    readonly exitCode: number;
+
+    constructor(message: string, options: { exitCode?: number; cause?: unknown } = {}) {
+        super(message, options.cause === undefined ? undefined : { cause: options.cause });
+        this.name = 'TaskFailure';
+        this.exitCode = options.exitCode ?? 1;
+    }
+}

@@ -1,53 +1,28 @@
 {
-    "name": "@research-and-develop/task-scheduler",
-    "version": "0.1.0",
-    "description": "Zero-dependency Node.js task scheduler: intervals, cron-like schedules, random time windows and dependent task chains. Written in TypeScript.",
-    "keywords": [
-        "scheduler",
-        "task-scheduler",
-        "job-scheduler",
-        "cron",
-        "interval",
-        "jobs",
-        "tasks",
-        "typescript"
-    ],
-    "author": "research-and-develop",
+    "name": "task-scheduler-monorepo",
+    "private": true,
+    "type": "module",
+    "description": "Monorepo for @research-and-develop/task-scheduler and its companion packages.",
     "license": "ISC",
     "repository": {
         "type": "git",
         "url": "git+https://github.com/research-and-develop/task-scheduler.git"
     },
-    "homepage": "https://github.com/research-and-develop/task-scheduler#readme",
-    "bugs": {
-        "url": "https://github.com/research-and-develop/task-scheduler/issues"
-    },
-    "main": "dist/index.js",
-    "types": "dist/index.d.ts",
-    "exports": {
-        ".": {
-            "types": "./dist/index.d.ts",
-            "default": "./dist/index.js"
-        },
-        "./package.json": "./package.json"
-    },
-    "files": [
-        "dist"
+    "workspaces": [
+        "packages/core"
     ],
     "engines": {
-        "node": ">=22"
-    },
-    "publishConfig": {
-        "access": "public"
+        "node": ">=22.12"
     },
     "scripts": {
-        "build": "npm run clean && tsc",
-        "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
-        "prepare": "npm run build",
-        "prepublishOnly": "npm run typecheck && npm test",
+        "build": "tsc -b",
+        "clean": "tsc -b --clean",
+        "typecheck": "tsc -p tsconfig.scripts.json && npm run typecheck --workspaces --if-present",
         "test": "vitest run",
         "test:watch": "vitest",
-        "typecheck": "tsc --noEmit -p tsconfig.test.json"
+        "check:packages": "node scripts/check-packages.ts",
+        "smoke": "node scripts/smoke-test.ts",
+        "check": "npm run build && npm run typecheck && npm test && npm run check:packages"
     },
     "devDependencies": {
         "@types/node": "^24.19.4",

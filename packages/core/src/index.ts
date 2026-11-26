@@ -1,0 +1,42 @@
+// Public API. Everything else under src/ is internal and may change without notice.
+
+export { createScheduler } from './scheduler/create-scheduler.ts';
+export type { Scheduler, StopOptions } from './scheduler/create-scheduler.ts';
+export type { SchedulerOptions } from './scheduler/options.ts';
+export type { SchedulerState } from './scheduler/lifecycle.ts';
+
+export type {
+    ActionContext,
+    ActionFn,
+    DependentTaskDefinition,
+    LogInput,
+    ScheduledTaskDefinition,
+    TaskDefinition,
+    TaskSnapshot,
+    TaskStatus,
+    TaskTrigger
+} from './task/types.ts';
+
+export { parseSchedule } from './schedule/parse.ts';
+export { nextRun } from './schedule/next-run.ts';
+export type { NextRunOptions } from './schedule/next-run.ts';
+export type { DayName, DayOfWeek, DaysInput, FieldInput, Schedule, ScheduleInput } from './schedule/types.ts';
+
+export type { RunError, RunOutcome, RunQuery, RunRecord, RunSummary, RunTrigger } from './run/types.ts';
+export type { SchedulerEvent, SchedulerEventMap } from './events/event-map.ts';
+
+export { parseDuration } from './time/duration.ts';
+export type { DurationInput } from './time/duration.ts';
+export { systemClock } from './time/clock.ts';
+export type { Clock, SystemClockOptions, Timer } from './time/clock.ts';
+export type { Random } from './time/random.ts';
+
+export { consoleLogger, silentLogger } from './log/logger.ts';
+export type { ConsoleLoggerOptions, LogEntry, Logger, LogLevel } from './log/logger.ts';
+
+export { MemoryStore } from './store/memory-store.ts';
+export type { MemoryStoreOptions } from './store/memory-store.ts';
+export type { Store } from './store/store.ts';
+
+export { ErrorCode, ScheduleError, TaskFailure, TaskSchedulerError } from './errors.ts';
+export type { TaskSchedulerErrorOptions } from './errors.ts';

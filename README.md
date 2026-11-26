@@ -1,0 +1,58 @@
+# task-scheduler
+
+A zero-dependency task scheduler for Node.js, and the packages around it.
+
+| Package | What it is | Status |
+|---|---|---|
+| [`@research-and-develop/task-scheduler`](packages/core) | The scheduler: schedules, task chains, timeouts, events, run history | 0.1.0 (unreleased) |
+| `@research-and-develop/task-scheduler-store-sqlite` | Persistence and catch-up of missed runs on `node:sqlite` | planned |
+| `@research-and-develop/task-scheduler-web` | HTTP API, live event stream and web dashboard | planned |
+| `@research-and-develop/task-scheduler-cli` | Run and control schedulers from the command line | planned |
+
+**Rules for every package:**
+- No third-party runtime dependencies: Node.js built-ins only.
+- `core` imports nothing but `node:*`.
+- Other packages may depend on `core`. Nothing may import `cli`, and `web` and `store-sqlite` must not import each other.
+
+`npm run check:packages` enforces these rules.
+
+## Development
+
+Requires Node.js 24 (see `.nvmrc`). Consumers need 22.12+.
+
+```sh
+npm install
+npm run build          # tsc -b over all packages
+npm run typecheck      # sources, tests and type assertions
+npm test               # Vitest: UTC, plus DST tests in 4 time zones
+npm run check:packages # zero-dependency and import-boundary rules (after build)
+npm run smoke          # pack core, install it in a temp project, import/require/type-check it
+npm run check          # build + typecheck + test + check:packages
+```
+
+**Layout:**
+- `packages/<name>/src`: sources.
+- `packages/<name>/test`: tests, mirroring `src`.
+
+**To add a package:**
+1. Create `packages/<name>` with `package.json`, `tsconfig.json` and `tsconfig.test.json`.
+2. Add it to `workspaces` in dependency order. Don't use a glob: npm would build it alphabetically.
+3. Add it to the root `tsconfig.json` references.
+4. Add a project to `vitest.config.ts`.
+5. Add it to `ALLOWED_IMPORTS` in `scripts/check-packages.ts`.
+
+`.gitignore` is an allowlist. The `packages/*` patterns already cover new packages' `src`, `test`, configs and docs. Any other new kind of file needs its own `!` line.
+
+## Roadmap
+
+1. **Core.** Done in 0.1.0: modular core, all schedule kinds, chains, timeouts, events, history, fake clock.
+2. **Control.** Retries with backoff, overlap policies and concurrency limits, `trigger`/`pause`/`resume`/`remove`/`cancel`, fan-in (`after: [...]`), day-of-month and month fields, cron strings.
+3. **Persistence.** JSON-file store in core, the `store-sqlite` package, and catch-up of missed runs after a restart.
+4. **Executors.** Running tasks in worker threads or as child processes / shell commands.
+5. **Web.** JSON API, live updates over Server-Sent Events, and a no-build dashboard.
+6. **CLI.** Run a scheduler from a config file, and inspect or control it through the daemon.
+7. **1.0.** Per-schedule time zones, metrics, and an API freeze.
+
+## License
+
+ISC
