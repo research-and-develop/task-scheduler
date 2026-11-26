@@ -1,4 +1,6 @@
-# CI: type-check, test and build on every push to master and every pull request.
+# CI: on every push to master and every pull request.
+#   check → build, type-check, test (incl. DST time zones), package rules, pack, consumer smoke test
+#   test  → build + test on Linux and Windows, on the oldest supported Node and the current one
 name: CI
 
 on:
@@ -24,7 +26,27 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      # `prepare` builds on install, so this also checks the build.
       - run: npm ci --no-audit --no-fund
+      - run: npm run build
       - run: npm run typecheck
-      - run: npm run test
+      - run: npm test
+      - run: npm run check:packages
+      - run: npm pack --dry-run --workspaces
+      - run: npm run smoke
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['22.12', '24']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
