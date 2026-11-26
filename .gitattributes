@@ -1,0 +1,6 @@
+# One line ending everywhere: Windows checkouts otherwise turn every file CRLF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary

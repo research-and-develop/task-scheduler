@@ -1,0 +1,34 @@
+# Allowlist: ignore everything by default and track only what is listed below.
+# Something new isn't tracked until it gets its own `!` line here.
+*
+
+# Project config
+!/.editorconfig
+!/.gitattributes
+!/.gitignore
+!/.nvmrc
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/tsconfig.test.json
+!/vitest.config.ts
+
+# Docs
+!/README.md
+!/LICENSE
+
+# CI workflows
+!/.github/
+!/.github/workflows/
+!/.github/workflows/*.yml
+
+# Source and tests: TypeScript only, at any depth
+!/src/
+!/src/**/
+!/src/**/*.ts
+!/tests/
+!/tests/**/
+!/tests/**/*.ts
+
+# Scratch space for one-off investigations, even inside an allowed directory
+**/tmp/
