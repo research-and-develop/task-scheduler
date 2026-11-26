@@ -25,9 +25,10 @@
 !/.github/workflows/
 !/.github/workflows/*.yml
 
-# Repo scripts (run directly by Node)
+# Repo scripts (run directly by Node) and guard tests, at any depth
 !/scripts/
-!/scripts/*.ts
+!/scripts/**/
+!/scripts/**/*.ts
 
 # Workspace packages: config, docs, and TypeScript sources/tests at any depth
 !/packages/

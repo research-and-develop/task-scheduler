@@ -9,6 +9,14 @@ export default defineConfig({
     test: {
         projects: [
             {
+                // "The suite is the linter": repo rules as tests (scripts/guards, see AGENTS.md)
+                test: {
+                    name: 'guards',
+                    root: '.',
+                    include: ['scripts/guards/**/*.test.ts']
+                }
+            },
+            {
                 test: {
                     name: 'core',
                     root: './packages/core',

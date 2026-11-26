@@ -19,6 +19,7 @@ User docs and the migration guide from the old JS scheduler are in [`packages/co
 | `packages/core/src/<area>/` | `time/`, `schedule/`, `task/`, `run/`, `execute/`, `scheduler/`, `events/`, `log/`, `store/`, `util/` |
 | `packages/core/test/` | Mirrors `src/`. `helpers/` holds the fake-clock scheduler, `local()` dates and the property sweep. |
 | `packages/core/test/scheduler/regressions.test.ts` | One named test per bug ever fixed |
+| `scripts/guards/` | Guard tests: repo rules as tests (see *The suite is the linter*) |
 | `scripts/check-packages.ts` | Repo rules: zero third-party dependencies, import boundaries, `exports` targets |
 | `scripts/smoke-test.ts` | Packs core, installs it in a temp project, then imports, requires and type-checks it |
 | `vitest.config.ts` | The `core` project (TZ=UTC) plus one DST project per time zone |
@@ -28,7 +29,7 @@ User docs and the migration guide from the old JS scheduler are in [`packages/co
 ```sh
 npm run build          # tsc -b
 npm run typecheck      # repo scripts + every package's src and tests (incl. test/types/*.types.ts)
-npm test               # all Vitest projects (UTC + DST zones)
+npm test               # all Vitest projects: core (UTC), DST zones, guards
 npm run check:packages # after build
 npm run smoke          # after build; needs `npm run`, not plain node (uses npm_execpath)
 npm run check          # build + typecheck + test + check:packages: run before every commit
@@ -61,6 +62,7 @@ These rules are why the old scheduler's hangs and crashes can't come back. Keep 
 
 1. **Schedule maths is pure.** `nextRunAt(schedule, cursor, env)` works on epoch-ms numbers and frozen inputs,
    never mutates anything, and never reads the real clock. `Date` objects appear only at API edges.
+   Guard: `scripts/guards/real-time.test.ts`.
 2. **All wall-clock arithmetic goes through `time/calendar.ts`.** Step dates with `addDays`, and never call `setDate()` on
    an instant from another month.
 3. **Parse, don't validate.** User input becomes a canonical, frozen value in exactly one place
@@ -68,12 +70,15 @@ These rules are why the old scheduler's hangs and crashes can't come back. Keep 
    `TaskSchedulerError`. Code downstream never re-checks or coerces raw input.
 4. **Every search is bounded.** Loops that look for a time have an iteration or horizon cap and end with an error
    (`NO_NEXT_RUN`), never `while (true)`. `nextRunAt` asserts its result is after the cursor.
+   Guard: `scripts/guards/bounded-loops.test.ts`.
 5. **Time comes from the injected `Clock`, and only `scheduler/planner.ts` arms run timers.** Nothing else calls `setTimeout`
    (`time/long-timer.ts` excepted). Timeouts use `clock.setTimer`, not `AbortSignal.timeout`.
+   Guard: `scripts/guards/real-time.test.ts`.
 6. **Runs never throw.** `run/run-task.ts` turns every ending (return, throw, returned Error, timeout, stop) into a
    finished `RunRecord`. Event listeners, the logger and the store can fail; that goes to `scheduler:error`
    and never stops scheduling.
 7. **No module-level state.** No singletons and no global logger: everything hangs off one scheduler instance.
+   Guard: `scripts/guards/module-state.test.ts`.
 8. **Nothing is declared before it works.** Don't add an option, type field, event or error code until a phase implements
    it and it has tests.
 9. **Small, single-purpose modules.** A file does one thing. If two areas need something, move it to the lower one.
@@ -82,6 +87,34 @@ These rules are why the old scheduler's hangs and crashes can't come back. Keep 
    - `run`, `task`, `execute`, `events`, `store`, which share types with each other
    - `schedule`, `log`
    - `time`, `util`, `errors.ts` (bottom; `util` and `log` import nothing)
+
+   Files stay small: 250 lines for package sources and scripts, 400 for tests.
+   Guards: `scripts/guards/import-layers.test.ts`, `scripts/guards/file-size.test.ts`.
+
+## The suite is the linter
+
+There is no eslint. Repo rules are **guard tests** in `scripts/guards/`, run by `npm test` as the `guards` Vitest
+project (alone: `npx vitest run --project guards`). Need a new rule? **Add a guard test, not a linter.**
+
+| Guard | Enforces |
+|---|---|
+| `real-time.test.ts` | `Date.now()`, `new Date()`, `Math.random()`, timers and `AbortSignal.timeout` only in their home module (rules 1, 5) |
+| `bounded-loops.test.ts` | no loop without a condition (rule 4) |
+| `module-state.test.ts` | no top-level `let`/`var` in package sources (rule 7) |
+| `import-layers.test.ts` | core areas import downward only; a new area must be given a layer (rule 9) |
+| `file-size.test.ts` | 250 lines for sources and scripts, 400 for tests (rule 9) |
+| `house-syntax.test.ts` | no `enum`, `namespace` or `private`/`protected`/`public` modifiers |
+| `no-skipped-tests.test.ts` | no `.skip`, `.only`, `.todo`, `.fails`, `xit`/`fit` |
+
+How to write one:
+- **Read files through `readSources`** from `scripts/guards/lib/source.ts`, never a private directory walk.
+- **Run code through `stripComments` first** (`{ blank: true }` to also blank strings, templates and regexes), or a
+  comment naming the banned thing flags itself. Report positions with `findAll` / `describeMatches` (`path:line`).
+- **Assert the guard scanned something**, so a broken file walk can't pass vacuously, and **test its own pattern** on a
+  bad and a good sample.
+- **Allowlists name each allowed file and why**, and fail when an entry is no longer needed.
+- **The failure message says what to use instead.**
+- **A design rule that has a guard names it** (`Guard: …`).
 
 ## Naming conventions
 
@@ -126,6 +159,7 @@ These rules are why the old scheduler's hangs and crashes can't come back. Keep 
 - **Every bug fix adds a named test** to `test/scheduler/regressions.test.ts` (or next to the module it belongs to).
 - **Public API changes update `test/types/api.types.ts`.** Use `@ts-expect-error` for misuse that must not compile.
 - **The suite has no skipped or expected-failure tests.** Fix the code, or don't register the test (see `itIf` in the DST file).
+  Guard: `scripts/guards/no-skipped-tests.test.ts`.
 - **A test can't hang the run.** Anything that could loop goes behind a bounded helper. The fake clock throws when timers
   fire without time moving forward.
 

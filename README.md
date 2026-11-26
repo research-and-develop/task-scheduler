@@ -26,7 +26,7 @@ House rules (design rules, naming conventions, testing) are in **[AGENTS.md](AGE
 npm install
 npm run build          # tsc -b over all packages
 npm run typecheck      # sources, tests and type assertions
-npm test               # Vitest: UTC, plus DST tests in 4 time zones
+npm test               # Vitest: core (UTC), DST tests in 4 time zones, guard tests
 npm run check:packages # zero-dependency and import-boundary rules (after build)
 npm run smoke          # pack core, install it in a temp project, import/require/type-check it
 npm run check          # build + typecheck + test + check:packages
