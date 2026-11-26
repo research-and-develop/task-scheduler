@@ -14,6 +14,14 @@
     ],
     "author": "research-and-develop",
     "license": "ISC",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/research-and-develop/task-scheduler.git"
+    },
+    "homepage": "https://github.com/research-and-develop/task-scheduler#readme",
+    "bugs": {
+        "url": "https://github.com/research-and-develop/task-scheduler/issues"
+    },
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
     "exports": {
