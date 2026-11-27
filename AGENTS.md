@@ -17,11 +17,15 @@ User docs and the migration guide from the old JS scheduler are in [`packages/co
 |---|---|
 | `packages/core/src/index.ts` | The public API. Anything not exported here (or from `testing.ts`) is internal. |
 | `packages/core/src/<area>/` | `time/`, `schedule/`, `task/`, `run/`, `execute/`, `scheduler/`, `events/`, `log/`, `store/`, `util/` |
+| `packages/core/src/scheduler/` | `create-scheduler` (composition root), `planner` (timers), `dispatcher` (overlap, slots, starting attempts), `settle` (after an attempt: retries, children, queue), `controls` (trigger/pause/remove/cancel), `runtime` + `registry` (per-task state) |
 | `packages/core/test/` | Mirrors `src/`. `helpers/` holds the fake-clock scheduler, `local()` dates and the property sweep. |
 | `packages/core/test/scheduler/regressions.test.ts` | One named test per bug ever fixed |
 | `scripts/guards/` | Guard tests: repo rules as tests (see *The suite is the linter*) |
 | `scripts/check-packages.ts` | Repo rules: zero third-party dependencies, import boundaries, `exports` targets |
 | `scripts/smoke-test.ts` | Packs core, installs it in a temp project, then imports, requires and type-checks it |
+| `scripts/run-examples.ts` | Runs every `examples/<name>/main.ts` against the built packages |
+| `docs/` | Topic docs (`docs/core/`), plans and audits. Conventions in `docs/README.md`. |
+| `examples/` | Runnable samples, type-checked and run in CI |
 | `vitest.config.ts` | The `core` project (TZ=UTC) plus one DST project per time zone |
 
 ## Commands
@@ -32,6 +36,7 @@ npm run typecheck      # repo scripts + every package's src and tests (incl. tes
 npm test               # all Vitest projects: core (UTC), DST zones, guards
 npm run check:packages # after build
 npm run smoke          # after build; needs `npm run`, not plain node (uses npm_execpath)
+npm run examples       # after build; runs examples/*/main.ts
 npm run check          # build + typecheck + test + check:packages: run before every commit
 ```
 
@@ -71,7 +76,7 @@ These rules are why the old scheduler's hangs and crashes can't come back. Keep 
 4. **Every search is bounded.** Loops that look for a time have an iteration or horizon cap and end with an error
    (`NO_NEXT_RUN`), never `while (true)`. `nextRunAt` asserts its result is after the cursor.
    Guard: `scripts/guards/bounded-loops.test.ts`.
-5. **Time comes from the injected `Clock`, and only `scheduler/planner.ts` arms run timers.** Nothing else calls `setTimeout`
+5. **Time comes from the injected `Clock`, and only `scheduler/planner.ts` arms run timers** (schedule and retry timers). Nothing else calls `setTimeout`
    (`time/long-timer.ts` excepted). Timeouts use `clock.setTimer`, not `AbortSignal.timeout`.
    Guard: `scripts/guards/real-time.test.ts`.
 6. **Runs never throw.** `run/run-task.ts` turns every ending (return, throw, returned Error, timeout, stop) into a
@@ -166,7 +171,12 @@ How to write one:
 ## Docs and changelog
 
 - **A user-visible change** updates `packages/core/README.md` and the package's `CHANGELOG.md` (under "unreleased")
-  in the same commit.
+  in the same commit, plus the matching page in `docs/core/` if there is one.
+- **The package README is the short npm page.** Details go in `docs/<topic>/`, linked with absolute GitHub URLs (npm
+  doesn't resolve relative links).
+- **Plans and audits** go in `docs/plans/YYYYMM/plan_YYYYMMDD_<slug>.md` and `docs/audits/YYYYMM/audit_YYYYMMDD_<slug>.md`,
+  with the full date in the file name. Tick a plan's checklist in the same commit as the code. See `docs/README.md`.
+- **Samples are runnable examples** in `examples/<area>-<name>/main.ts`, not code blocks that can rot.
 - **Doc comments on exported symbols** describe behaviour and defaults. Comments explain *why*, not *what*.
 
 ## Git and publishing

@@ -4,7 +4,7 @@ A zero-dependency task scheduler for Node.js, and the packages around it.
 
 | Package | What it is | Status |
 |---|---|---|
-| [`@research-and-develop/task-scheduler`](packages/core) | The scheduler: schedules, task chains, timeouts, events, run history | 0.1.0 (unreleased) |
+| [`@research-and-develop/task-scheduler`](packages/core) | The scheduler: schedules and cron strings, task chains and fan-in, retries, overlap and concurrency control, runtime control, events, run history | 0.1.0 (unreleased) |
 | `@research-and-develop/task-scheduler-store-sqlite` | Persistence and catch-up of missed runs on `node:sqlite` | planned |
 | `@research-and-develop/task-scheduler-web` | HTTP API, live event stream and web dashboard | planned |
 | `@research-and-develop/task-scheduler-cli` | Run and control schedulers from the command line | planned |
@@ -29,12 +29,15 @@ npm run typecheck      # sources, tests and type assertions
 npm test               # Vitest: core (UTC), DST tests in 4 time zones, guard tests
 npm run check:packages # zero-dependency and import-boundary rules (after build)
 npm run smoke          # pack core, install it in a temp project, import/require/type-check it
+npm run examples       # run examples/*/main.ts against the built packages (after build)
 npm run check          # build + typecheck + test + check:packages
 ```
 
 **Layout:**
 - `packages/<name>/src`: sources.
 - `packages/<name>/test`: tests, mirroring `src`.
+- [`docs/`](docs/README.md): topic docs, plans and audits.
+- [`examples/`](examples/README.md): runnable samples, checked in CI.
 
 **To add a package:**
 1. Create `packages/<name>` with `package.json`, `tsconfig.json` and `tsconfig.test.json`.
@@ -48,7 +51,7 @@ npm run check          # build + typecheck + test + check:packages
 ## Roadmap
 
 1. **Core.** Done in 0.1.0: modular core, all schedule kinds, chains, timeouts, events, history, fake clock.
-2. **Control.** Retries with backoff, overlap policies and concurrency limits, `trigger`/`pause`/`resume`/`remove`/`cancel`, fan-in (`after: [...]`), day-of-month and month fields, cron strings.
+2. **Control.** Done in 0.1.0: retries with backoff, overlap policies and concurrency limits, `trigger`/`pause`/`resume`/`remove`/`cancel`, fan-in (`after: [...]`), day-of-month and month fields, cron strings ([plan](docs/plans/202611/plan_20261127_phase-2-control.md)).
 3. **Persistence.** JSON-file store in core, the `store-sqlite` package, and catch-up of missed runs after a restart.
 4. **Executors.** Running tasks in worker threads or as child processes / shell commands.
 5. **Web.** JSON API, live updates over Server-Sent Events, and a no-build dashboard.
