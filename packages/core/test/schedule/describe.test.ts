@@ -38,9 +38,26 @@ describe('describeSchedule', () => {
         [{ daysOfMonth: '1,15', hours: 6 }, 'at 06:00 on day 1 and 15 of the month'],
         [{ months: 'Jan' }, 'at 00:00 on day 1 of the month in January'],
         [{ months: 'Jan-Mar', days: 'Mon', hours: 9 }, 'at 09:00 on Monday in January to March'],
-        [{ daysOfMonth: '1-7', days: 'Mon', hours: 9 }, 'at 09:00 on day 1 to 7 of the month, if it is a Monday'],
+        [{ daysOfMonth: '1-7', days: 'Mon', hours: 9 }, 'at 09:00 on the first Monday of the month'],
         [{ daysOfMonth: '1-7', days: 'Mon,Fri', hours: 9 }, 'at 09:00 on day 1 to 7 of the month, if it is a Monday or Friday'],
-        [{ cron: '0 18 * * 1-5' }, 'at 18:00 on weekdays']
+        [{ cron: '0 18 * * 1-5' }, 'at 18:00 on weekdays'],
+        // Days counted from the end of the month, and the nth weekday.
+        [{ daysOfMonth: 'L' }, 'at 00:00 on the last day of the month'],
+        [{ cron: '0 18 L * *' }, 'at 18:00 on the last day of the month'],
+        [{ daysOfMonth: 'L-1' }, 'at 00:00 on the 2nd-to-last day of the month'],
+        [{ daysOfMonth: 'L-2,L' }, 'at 00:00 on the 3rd-to-last day and the last day of the month'],
+        [{ daysOfMonth: 'L-2,L-1,L' }, 'at 00:00 on the last 3 days of the month'],
+        [{ daysOfMonth: [1, -1] }, 'at 00:00 on day 1 and the last day of the month'],
+        [{ daysOfMonth: '1,15,L' }, 'at 00:00 on day 1 and 15, and the last day of the month'],
+        [{ daysOfMonth: 'L', days: 'Fri' }, 'at 00:00 on the last day of the month, if it is a Friday'],
+        [{ days: 'Fri', nth: 'last', hours: 17 }, 'at 17:00 on the last Friday of the month'],
+        [{ cron: '0 17 * * FRI#L' }, 'at 17:00 on the last Friday of the month'],
+        [{ days: 'Tue', nth: [2, 4], hours: 9 }, 'at 09:00 on the second and fourth Tuesday of the month'],
+        [{ days: 'Mon', nth: [1, 'last'] }, 'at 00:00 on the first and last Monday of the month'],
+        [{ days: 'Sun', nth: 5, hours: 8 }, 'at 08:00 on the fifth Sunday of the month'],
+        [{ days: 'Sun', nth: 2, months: 'Mar', hours: 2 }, 'at 02:00 on the second Sunday of the month in March'],
+        [{ days: 'Mon', daysOfMonth: '1-14', hours: 9 }, 'at 09:00 on the first and second Monday of the month'],
+        [{ days: 'Mon', daysOfMonth: '1-6', hours: 9 }, 'at 09:00 on day 1 to 6 of the month, if it is a Monday']
     ])('%j → %s', (input, expected) => {
         expect(describeSchedule(input)).toBe(expected);
     });

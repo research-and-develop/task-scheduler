@@ -31,7 +31,24 @@ First release of the TypeScript rewrite.
 - `run:skipped` carries `trigger` and `parentRunIds?`, and its `reason` can also be `queue-full` or `paused`.
 - `TaskTrigger` for dependent tasks is `{ kind: 'after', parents, fanIn }`.
 
+### Added in the core API upgrade
+
+**Schedules:**
+- Days counted from the end of the month: `daysOfMonth: 'L'` (the last day), `'L-2'`, or negative numbers (`-1`). They
+  mix with ordinary days: `'1,15,L'`, `[1, -1]`.
+- The nth weekday of the month: `{ days: 'Fri', nth: 'last' }`, `{ days: 'Tue', nth: [2, 4] }`. `days` must be one weekday.
+- Cron strings take `L` and `L-n` in day-of-month, and `FRI#3` / `FRI#L` in day-of-week. Numeric `#` forms are rejected,
+  because Quartz numbers Sunday 1.
+- `describeSchedule` says "on the last day of the month" and "on the last Friday of the month".
+- `NthInput` type.
+
 ### Changed in the core API upgrade
+
+- **Schedules that can go more than about 5 years without a run are rejected by `add()`.** One check over a 28-year
+  calendar cycle replaces the two special cases (a date that never exists, February 29 on a weekday). It also catches
+  rarer combinations, such as 1 January on a Monday (2035, then 2046), which used to disable the task with `NO_NEXT_RUN`
+  from some start dates.
+- `describeSchedule` reads `{ days: 'Mon', daysOfMonth: '1-7' }` as "on the first Monday of the month".
 
 - **A given-up retry ends its sequence quietly.** When `pause()`, `remove()`, `stop()` or the runaway guard drops a
   pending retry, `trigger()` resolves with the failed attempt, and the task's children neither run nor get a

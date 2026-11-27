@@ -29,6 +29,7 @@ export type {
     FieldInput,
     MonthName,
     MonthsInput,
+    NthInput,
     Schedule,
     ScheduleInput
 } from './schedule/types.ts';

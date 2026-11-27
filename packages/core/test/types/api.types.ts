@@ -8,6 +8,7 @@ import {
     nextRun,
     nextRuns,
     type ActionContext,
+    type NthInput,
     type RunRecord,
     type SchedulerEventMap,
     type TaskDefinition
@@ -78,6 +79,20 @@ scheduler
     .add({ name: 'cron', schedule: { cron: '0 9 * * Mon-Fri' }, action: () => 1 });
 // @ts-expect-error: cron strings go in `{ cron }`, not directly
 scheduler.add({ name: 'x', schedule: '0 9 * * *', action: () => 1 });
+
+// Days from the end of the month and the nth weekday
+scheduler
+    .add({ name: 'month-end', schedule: { daysOfMonth: 'L', hours: 18 }, action: () => 1 })
+    .add({ name: 'ends', schedule: { daysOfMonth: [1, -1] }, action: () => 1 })
+    .add({ name: 'last-friday', schedule: { days: 'Fri', nth: 'last', hours: 17 }, action: () => 1 })
+    .add({ name: 'tuesdays', schedule: { days: 'Tue', nth: [2, 4] }, action: () => 1 })
+    .add({ name: 'quartz', schedule: { cron: '0 17 * * FRI#L' }, action: () => 1 });
+const nth: NthInput = [1, 'last'];
+void nth;
+// @ts-expect-error: nth is 1 to 5 or 'last'
+scheduler.add({ name: 'x', schedule: { days: 'Fri', nth: 6 }, action: () => 1 });
+// @ts-expect-error: one spelling only: 'last', not 'Last'
+scheduler.add({ name: 'x', schedule: { days: 'Fri', nth: 'Last' }, action: () => 1 });
 const upcoming: Date[] = nextRuns({ cron: '@daily' }, 3);
 const text: string = describeSchedule({ every: '5m' });
 void upcoming;

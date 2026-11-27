@@ -15,6 +15,9 @@ export type DaysInput = string | readonly (DayName | string | number)[];
 /** A cron-like field: a number, a list of numbers, or a string with `*`, lists, ranges and steps (`'0,30'`, `'9-17'`, `'*\/15'`). */
 export type FieldInput = number | string | readonly number[];
 
+/** Which occurrence of the weekday in `days` within the month: 1 to 5, `'last'`, or a list of those. */
+export type NthInput = 1 | 2 | 3 | 4 | 5 | 'last' | readonly (1 | 2 | 3 | 4 | 5 | 'last')[];
+
 export type MonthName =
     | 'January' | 'February' | 'March' | 'April' | 'May' | 'June'
     | 'July' | 'August' | 'September' | 'October' | 'November' | 'December';
@@ -46,7 +49,7 @@ export type Schedule =
           readonly seconds: readonly number[];
           readonly minutes: readonly number[];
           readonly hours: readonly number[];
-          /** 1-31. */
+          /** 1-31, and -31 to -1 counted from the end of the month (-1 is the last day). Negatives sort first. */
           readonly daysOfMonth: readonly number[];
           /** 1-12, 1 = January. */
           readonly months: readonly number[];
@@ -72,11 +75,16 @@ export type ScheduleInput =
      * `{ hours: 9 }` is 09:00:00 daily, `{ minutes: '*\/15' }` is every quarter hour at second 0,
      * `{ months: 'Jan' }` is January 1st at midnight. Every given field must match, so
      * `{ days: 'Mon', daysOfMonth: '1-7' }` is the first Monday of each month.
+     *
+     * `daysOfMonth` also counts from the end of the month: `'L'` or `-1` is the last day, `'L-2'` or `-3`
+     * two days before it. `nth` picks occurrences of the single weekday in `days`:
+     * `{ days: 'Fri', nth: 'last', hours: 17 }` is the last Friday of each month at 17:00.
      */
     | {
           readonly months?: MonthsInput;
           readonly daysOfMonth?: FieldInput;
           readonly days?: DaysInput;
+          readonly nth?: NthInput;
           readonly hours?: FieldInput;
           readonly minutes?: FieldInput;
           readonly seconds?: FieldInput;
@@ -84,6 +92,7 @@ export type ScheduleInput =
     /**
      * A cron expression: 5 fields (minute hour day-of-month month day-of-week) or 6 with seconds first,
      * or a macro (`@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`). Names work for months and days.
+     * Day-of-month takes `L` and `L-n`; day-of-week takes `FRI#3` (third Friday) and `FRI#L` (last Friday).
      */
     | { readonly cron: string }
     /** A random time inside a daily window, e.g. `{ between: '09:00-11:30', days: 'weekdays' }`. */

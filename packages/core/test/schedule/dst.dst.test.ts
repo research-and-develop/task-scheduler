@@ -80,6 +80,22 @@ describe(`DST behaviour in ${zone}`, () => {
         expect(wall(second)?.slice(0, 10)).toBe(`${y + 1}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
     });
 
+    itIf(spring !== undefined)('the nth Sunday that is the spring-forward day runs shifted forward, once', () => {
+        const [y, m, d] = spring!.day;
+        const [h, mi] = spring!.missing;
+        const schedule = parseSchedule({ days: 'Sun', nth: Math.ceil(d / 7) as 1 | 2 | 3 | 4 | 5, months: m, hours: h, minutes: mi });
+        const first = nextRunAt(schedule, { after: local(y, 1, 1) }, env)!;
+        expect(wall(first)).toBe(spring!.runsAt);
+        expect(nextRunAt(schedule, { after: first }, env)! - first).toBeGreaterThan(300 * 86_400_000);
+    });
+
+    it('L in February is the 29th in a leap year and the 28th otherwise', () => {
+        const schedule = parseSchedule({ daysOfMonth: 'L', months: 'Feb', hours: 1, minutes: 30 });
+        const first = nextRunAt(schedule, { after: local(2024, 1, 1) }, env)!;
+        expect(wall(first)).toBe('2024-02-29 01:30:00');
+        expect(wall(nextRunAt(schedule, { after: first }, env))).toBe('2025-02-28 01:30:00');
+    });
+
     itIf(spring !== undefined)('every-minute runs through the gap without duplicates', () => {
         const [y, m, d] = spring!.day;
         const schedule = parseSchedule({ minutes: '*' });

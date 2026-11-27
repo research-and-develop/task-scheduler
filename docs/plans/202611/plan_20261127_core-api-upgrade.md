@@ -685,7 +685,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the package R
      - the runaway guard on a retry now ends its sequence properly;
      - `task:paused` is emitted before dropped runs report `run:skipped`.
    - Computing input at submit gives the same results until step 7.
-2. [ ] **Day-of-month schedules (B1–B3).** Docs: `docs/core/schedules.md`, which also covers steps 3 and 4.
+2. [x] **Day-of-month schedules (B1–B3).** Docs: `docs/core/schedules.md`, which also covers steps 3 and 4.
    - `L` and negatives, `nth`, the reachability scan, cron-string `L`/`#`, describe, and the split of `fields.ts` and
      `describe.ts`.
    - Tests: tables, an oracle test (a brute-force day walk compared with `nextRunAt` and `matches`), sweep entries, DST
@@ -769,3 +769,20 @@ What this round leaves for persistence:
   an `every` task can't silently stop.
 - **`api.ts` holds `Scheduler`, `StopOptions` and `createApi`.** `stop()` and `activate()` stay in `create-scheduler.ts`,
   which wires the parts (98 lines). `dispatcher.ts` is 234 lines: the guard moved out, `#endUnstarted` came in.
+
+**2026-11-27 (M2, step 2):**
+- **The general reachability check rejects more than the two cases it replaces,** as designed. A single date plus one
+  weekday in one month (1 January on a Monday: 2035, then 2046; 31 December on a Sunday; the last day of February on a
+  Sunday) can go 6–11 years without a run. These used to be accepted and then disabled the task with `NO_NEXT_RUN` from
+  some start dates. The CHANGELOG lists it under *Changed*.
+- **`describeSchedule` writes ordinal words:** "on the second and fourth Tuesday of the month", "on the first and last
+  Monday of the month". B2 showed both "2nd and 4th" and "the first Monday"; words read better next to "last". Days from
+  the end use numbers: "the 3rd-to-last day", "the last 3 days".
+- **The `fields.ts` split is `days-of-month.ts`:** `fields.ts` keeps `parseField`/`parseDays` unchanged (it now exports
+  `sortedUnique`). `describe.ts` (116 lines) lost the day and month phrases to `describe-days.ts` (108).
+- **`nth` without a single weekday** gets one message for every case (no `days`, `'*'`, several days), as B2's check
+  order asks, without naming a weekday the user didn't write.
+- **The property sweep got faster.** It looked for DST changes by stepping hour by hour from each cursor to its result,
+  which for schedules that run every few years (February 29) cost most of the 30-second budget. It now finds the
+  changes once per sweep and searches them. The whole-repo sweep went from about 33 s to under 8 s with three new
+  entries, which explains the slow runs noted under M1.

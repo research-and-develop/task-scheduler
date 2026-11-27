@@ -111,6 +111,9 @@ export function parseSchedule(input: ScheduleInput, path = 'schedule'): Schedule
         return freezeSchedule({ kind: 'interval', everyMs: positiveDuration(raw.every, `${path}.every`) });
     }
     if ('between' in raw) {
+        if ('nth' in raw) {
+            invalid(`${path}.nth`, `a time window has no day of the month, so "nth" can't apply; use a cron-like schedule`);
+        }
         onlyKeys(raw, ['between', 'days'], path, 'time-window');
         const { startSec, endSec } = parseWindow(raw.between as string, `${path}.between`);
         return freezeSchedule({
@@ -124,6 +127,6 @@ export function parseSchedule(input: ScheduleInput, path = 'schedule'): Schedule
         onlyKeys(raw, ['cron'], path, 'cron');
         return parseCronFields(cronToFields(raw.cron, `${path}.cron`), `${path}.cron`);
     }
-    onlyKeys(raw, ['months', 'daysOfMonth', 'days', 'hours', 'minutes', 'seconds'], path, 'cron-like');
+    onlyKeys(raw, ['months', 'daysOfMonth', 'days', 'nth', 'hours', 'minutes', 'seconds'], path, 'cron-like');
     return parseCronFields(raw as CronFieldsInput, path);
 }

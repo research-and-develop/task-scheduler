@@ -52,8 +52,10 @@ process.on('SIGTERM', () => scheduler.stop());
 | `{ days: 'Sun', hours: 23, minutes: 59, seconds: 59 }` | Once a week. |
 | `{ daysOfMonth: 1, hours: 6 }` | 06:00 on the 1st of every month. |
 | `{ daysOfMonth: '1-7', days: 'Mon', hours: 9 }` | 09:00 on the first Monday of every month (all fields must match). |
+| `{ daysOfMonth: 'L', hours: 18 }` | 18:00 on the last day of every month. `'L-2'` is two days before it; `-1` works too. |
+| `{ days: 'Fri', nth: 'last', hours: 17 }` | 17:00 on the last Friday of every month. `nth` takes 1-5, `'last'` or a list, with one weekday in `days`. |
 | `{ months: 'Jan,Jul' }` | Midnight on January 1st and July 1st. |
-| `{ cron: '0 9 * * Mon-Fri' }` | A cron expression: 5 fields, or 6 with seconds first. Macros like `@daily` work too. |
+| `{ cron: '0 9 * * Mon-Fri' }` | A cron expression: 5 fields, or 6 with seconds first. Macros like `@daily`, `L` in day-of-month and `FRI#3`/`FRI#L` work too. |
 | `{ between: '09:00-11:30', days: 'Mon,Wed,Fri' }` | Once per allowed day, at a random second inside the window (both ends inclusive). |
 | `{ at: '2026-12-31T23:00:00Z' }` | Once. Also takes a `Date` or epoch ms. A time already in the past never runs. |
 
@@ -63,7 +65,7 @@ process.on('SIGTERM', () => scheduler.stop());
 - Fields *finer* than the finest one you give default to their minimum, so `{ hours: 9 }` is 09:00:00, not "every second during 9 o'clock", and `{ months: 'Jan' }` is January 1st at midnight.
 - Fields *coarser* than the finest one you give default to every value.
 - **Every field must match**, both day fields included. Classic cron runs when *either* day field matches, so a cron string that restricts both is rejected; write it in the object form.
-- A date that never exists (`{ daysOfMonth: 31, months: 'Feb' }`) is rejected when the task is added.
+- A date that never exists (`{ daysOfMonth: 31, months: 'Feb' }`), or that can go more than 5 years without a run (February 29 on a Monday), is rejected when the task is added.
 
 **`days`** takes:
 - comma-separated full names (`Monday`), 3-letter names (`Mon`) or 2-letter names (`Mo`), in any case;

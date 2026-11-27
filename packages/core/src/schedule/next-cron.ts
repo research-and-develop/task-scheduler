@@ -9,19 +9,24 @@ import {
     type CalendarDate
 } from '../time/calendar.ts';
 import type { CronSchedule } from './cron-fields.ts';
+import { dayOfMonthMatches } from './days-of-month.ts';
 import type { ScheduleCursor } from './types.ts';
 
+/** The day-level fields of a cron schedule. */
+export type CronDays = Pick<CronSchedule, 'daysOfMonth' | 'months' | 'daysOfWeek'>;
+
 /**
- * How far ahead the search looks before giving up. Parsing rejects dates that never exist, so
- * this is only reached by rare combinations (February 29 on a weekday) or a bug.
+ * How far ahead the search looks before giving up. Parsing rejects day fields that never match or
+ * match less often than this (`checkReachable`), so it is only reached across 2100, which isn't a
+ * leap year, or by a bug.
  */
 export const CRON_HORIZON_DAYS = 366 * 5 + 2;
 
 /** Whether a calendar date is allowed by the schedule's day and month fields (all must match). */
-export function cronDayMatches(schedule: CronSchedule, date: CalendarDate): boolean {
+export function cronDayMatches(schedule: CronDays, date: CalendarDate): boolean {
     return (
         schedule.months.includes(date.month + 1) &&
-        schedule.daysOfMonth.includes(date.day) &&
+        dayOfMonthMatches(schedule.daysOfMonth, date) &&
         schedule.daysOfWeek.includes(dayOfWeek(date))
     );
 }

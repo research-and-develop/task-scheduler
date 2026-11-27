@@ -56,6 +56,16 @@ const firstMonday = preview('First Monday of the month at 07:30', {
 });
 assert.ok(firstMonday.every(d => d.getDay() === 1 && d.getDate() <= 7));
 
+// Counting from the end of the month: 'L' is the last day, 'L-1' the day before. Negative numbers work too (-1).
+const monthEnd = preview('Last day of the month at 18:00', { daysOfMonth: 'L', hours: 18 });
+assert.deepEqual(monthEnd.map(d => d.getDate()), [31, 28, 31]);
+
+// The nth weekday: `days` names one weekday, `nth` takes 1-5, 'last' or a list.
+const lastFriday = preview('Last Friday of the month at 17:00', { days: 'Fri', nth: 'last', hours: 17 });
+assert.ok(lastFriday.every(d => d.getDay() === 5 && d.getDate() + 7 > new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+assert.deepEqual(nextRuns({ cron: '0 17 * * FRI#L' }, 3, { after: FROM }), lastFriday, 'the Quartz form is the same');
+preview('2nd and 4th Tuesday at 09:00', { days: 'Tue', nth: [2, 4], hours: 9 }, 4);
+
 const quarterly = preview('Quarterly, on the 1st at midnight', { months: 'Jan,Apr,Jul,Oct', daysOfMonth: 1 });
 assert.deepEqual(quarterly.map(d => d.getMonth() + 1), [4, 7, 10]);
 
@@ -80,7 +90,9 @@ const mistakes: ScheduleInput[] = [
     { days: 'Funday', hours: 9 },
     { daysOfMonth: 31, months: 'Feb' },
     { cron: '0 9 1 * Mon' },
-    { hours: 25 }
+    { hours: 25 },
+    { days: 'Mon-Fri', nth: 1 }, // nth needs exactly one weekday
+    { daysOfMonth: 29, months: 'Feb', days: 'Mon' } // once in 28 years: too rare to plan
 ];
 for (const bad of mistakes) {
     try {
@@ -89,7 +101,7 @@ for (const bad of mistakes) {
     } catch (error) {
         assert.ok(error instanceof ScheduleError);
         assert.equal(error.code, ErrorCode.INVALID_SCHEDULE);
-        assert.ok(error.path.startsWith('schedule.'));
+        assert.ok(error.path.startsWith('schedule'));
         console.log(`Rejected ${JSON.stringify(bad)}\n  ${error.message}`);
     }
 }

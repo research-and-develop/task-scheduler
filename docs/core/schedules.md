@@ -19,7 +19,8 @@ canonical `Schedule`. It is the only place input is read, and it throws a `Sched
 | `minutes` | 0–59 | |
 | `hours` | 0–23 | |
 | `days` | 0–7 or names | Day of the week. 0 and 7 are Sunday. Also takes `Mon`, `Mo`, `Monday`, ranges like `Fri-Mon`, `weekdays` and `weekends`. |
-| `daysOfMonth` | 1–31 | |
+| `daysOfMonth` | 1–31, or from the end | `'L'` is the last day, `'L-2'` two days before it. As numbers: `-1` is the last day, `-3` the 3rd-to-last. |
+| `nth` | 1–5 or `'last'` | Which occurrence of the weekday in `days`. See [The nth weekday](#the-nth-weekday). |
 | `months` | 1–12 or names | `Jan`/`January`, any case, in lists and ranges (`'Jan-Mar'`). |
 
 A field takes a number, an array, or a string with `*`, lists (`1,15`), ranges (`9-17`) and steps (`*/15`, `10-50/10`).
@@ -39,20 +40,56 @@ Fields are ordered from finest to coarsest: seconds, minutes, hours, day (`days`
 | `{ months: 'Jan' }` | midnight on January 1st |
 | `{ months: 'Jan', days: 'Mon' }` | midnight on every Monday in January |
 
+### Counting from the end of the month
+
+| Input | Means |
+|---|---|
+| `{ daysOfMonth: 'L', hours: 18 }` | 18:00 on the last day of every month (31st, 30th, or 28th/29th in February) |
+| `{ daysOfMonth: 'L-1' }` | the day before the last |
+| `{ daysOfMonth: '1,15,L' }` | the 1st, the 15th and the last day |
+| `{ daysOfMonth: [1, -1] }` | the first and the last day, as numbers |
+
+- In a string, `L` and `L-n` (n from 1 to 30) work as list items. A string `'-1'` is rejected: write `'L'`, or the number
+  `-1`.
+- They can't be used in ranges or steps (`'L-3-L'`, `'L/2'`): list the days (`'L-2,L-1,L'`), or use `nth`.
+- The canonical form keeps negatives as they are: `daysOfMonth: [-1, 1, 15]`, sorted with negatives first. A value that
+  hits the same day twice (`[1, -31]` in a 31-day month) runs once.
+
+### The nth weekday
+
+```ts
+{ days: 'Fri', nth: 'last', hours: 17 }   // the last Friday of every month, 17:00
+{ days: 'Tue', nth: [2, 4], hours: 9 }    // the 2nd and 4th Tuesday
+{ days: 'Sun', nth: 1, months: 'Mar' }    // the first Sunday in March, midnight
+```
+
+- `nth` takes 1 to 5, `'last'`, or a list of those.
+- **`days` must be exactly one weekday.** `{ days: 'Mon-Fri', nth: 1 }` is rejected: it would mean the first Monday,
+  the first Tuesday and so on, not "the first weekday". Use one task per weekday.
+- `nth` can't be combined with `daysOfMonth`, and a `between` window has no day of the month to apply it to.
+- It's shorthand: `nth: 2` is `daysOfMonth: '8-14'`, `nth: 5` is `'29-31'`, and `'last'` is the last seven days. The
+  canonical form has no `nth` field.
+- The 5th occurrence doesn't happen every month, so `{ days: 'Mon', nth: 5 }` skips months with four Mondays.
+
 ### All fields must match
 
 `{ days: 'Mon', daysOfMonth: '1-7', hours: 9 }` is **the first Monday of the month** at 09:00. Classic cron differs:
 when both day fields are restricted, it runs when *either* one matches. To keep the two from being confused,
 a cron string that restricts both is rejected with a message that points to the object form.
 
-### Dates that never happen
+### Dates that never happen, or almost never
 
-These are rejected by `add()`, not discovered later:
+The next run is searched for at most about 5 years ahead. `add()` checks the day fields against a full 28-year
+calendar cycle and rejects, up front:
 
-- **A date that doesn't exist** (`{ daysOfMonth: 31, months: 'Feb' }`, `{ daysOfMonth: 30, months: 2 }`).
-- **February 29 on a given weekday**, which comes round once in 28 years.
+- **A date that doesn't exist** (`{ daysOfMonth: 31, months: 'Feb' }`, `{ daysOfMonth: 'L-29', months: 'Feb' }`).
+- **A date that can go more than 5 years without a run.** February 29 on a Monday, or the 5th Monday of February,
+  comes round once in 28 years. 1 January on a Monday can go 11 years (2035, then 2046). The error says how long.
 
 Day 31 in a month that has only 30 days is simply skipped: `{ daysOfMonth: 31 }` runs in January, March, May, …
+
+The 28-year cycle holds from 1901 to 2099. 2100 isn't a leap year, so `{ daysOfMonth: 29, months: 'Feb' }` has an
+8-year gap there and finds no next run from 2097 to 2103.
 
 ## Cron strings
 
@@ -65,7 +102,13 @@ Day 31 in a month that has only 30 days is simply skipped: `{ daysOfMonth: 31 }`
 - `?` is the same as `*`.
 - Month and day names work, and day-of-week `7` is Sunday.
 - Steps work in every field, day-of-week included.
-- Not supported: `L`, `W`, `#` and `nth weekday`.
+- Day-of-month takes `L` and `L-n`: `{ cron: '0 18 L * *' }` is 18:00 on the last day of the month.
+- Day-of-week takes `FRI#3` (the third Friday) and `FRI#L` (the last Friday), with day-of-month `*` or `?`.
+  - Only named weekdays work with `#`. Quartz numbers Sunday 1 and this scheduler numbers it 0, so `5#3` and `5L` are
+    rejected with a message showing the named form.
+  - One weekday only: `MON#1,FRI#L` is rejected.
+  - A bare `L` in day-of-week is rejected (Quartz reads it as Saturday).
+- Not supported: `W` (nearest weekday), with a message for each form.
 
 ## Window schedules
 
@@ -80,7 +123,7 @@ A window that crosses midnight is rejected; use two tasks for now.
 |---|---|
 | `nextRun(schedule, { after?, last?, random? })` | The next `Date`, or `null` if the schedule has ended. |
 | `nextRuns(schedule, count, options)` | Up to `count` (at most 1000) upcoming dates. `every` schedules assume each run takes no time. |
-| `describeSchedule(schedule)` | Short English, for listings and logs: `'at 09:00 on weekdays'`, `'every 15 minutes, between 09:00 and 17:59'`. |
+| `describeSchedule(schedule)` | Short English, for listings and logs: `'at 09:00 on weekdays'`, `'every 15 minutes, between 09:00 and 17:59'`, `'at 17:00 on the last Friday of the month'`. |
 
 ## Local time and daylight saving
 

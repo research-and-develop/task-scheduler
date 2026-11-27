@@ -80,11 +80,13 @@ describe('parseSchedule', () => {
     it('accepts a canonical schedule and validates it again', () => {
         const canonical = parseSchedule({ hours: '9,17', days: 'weekdays' });
         expect(parseSchedule(canonical)).toEqual(canonical);
-        const cron = { kind: 'cron', seconds: [0], minutes: [0], hours: [9], daysOfMonth: [1], months: [1], daysOfWeek: [1] } as const;
+        const cron = { kind: 'cron', seconds: [0], minutes: [0], hours: [9], daysOfMonth: [-1, 1], months: [1], daysOfWeek: [1, 2, 3, 4, 5] } as const;
         expect(parseSchedule(cron)).toEqual(cron);
         expect(() => parseSchedule({ ...cron, hours: [99] })).toThrow(/schedule\.hours/);
         expect(() => parseSchedule({ ...cron, months: [13] })).toThrow(/schedule\.months/);
         expect(() => parseSchedule({ ...cron, daysOfMonth: [31], months: [2] })).toThrow(/never occurs/);
+        // 1 January on a Monday: 2035, then 2046. Too rare to find within the search horizon.
+        expect(() => parseSchedule({ ...cron, daysOfMonth: [1], daysOfWeek: [1] })).toThrow(/once every 11 years/);
         expect(() => parseSchedule({ kind: 'window', startSec: 10, endSec: 5, daysOfWeek: [1] })).toThrow(/endSec/);
         expect(() => parseSchedule({ kind: 'interval', everyMs: 0 })).toThrow(/at least 1 millisecond/);
         expect(() => parseSchedule({ kind: 'mystery' } as never)).toThrow(/unknown schedule kind/);

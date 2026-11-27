@@ -1,14 +1,10 @@
 import { toWallClock } from '../time/calendar.ts';
 import { assertNever } from '../util/invariant.ts';
 import { CRON_RANGES, type CronSchedule } from './cron-fields.ts';
+import { describeCronDays, describeDaysOfWeek, isAll, joinWords, listOf } from './describe-days.ts';
 import { parseSchedule } from './parse.ts';
 import type { Schedule, ScheduleInput } from './types.ts';
 
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MONTH_NAMES = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December'
-];
 const UNITS: readonly (readonly [number, string])[] = [
     [604_800_000, 'week'],
     [86_400_000, 'day'],
@@ -27,29 +23,6 @@ function timeOfDay(sec: number, withSeconds: boolean): string {
     return withSeconds ? `${hm}:${pad(sec % 60)}` : hm;
 }
 
-/** "a", "a and b", "a, b and c" (or "or"). */
-function joinWords(items: readonly string[], word = 'and'): string {
-    return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} ${word} ${items.at(-1)}`;
-}
-
-/** Sorted values as words, with runs of three or more written as "a to b". */
-function listOf(values: readonly number[], name: (value: number) => string = String, word = 'and'): string {
-    const words: string[] = [];
-    for (let i = 0; i < values.length; ) {
-        let j = i;
-        while (j + 1 < values.length && values[j + 1] === (values[j] ?? 0) + 1) j++;
-        const from = values[i] ?? 0;
-        const to = values[j] ?? 0;
-        if (j - i >= 2) {
-            words.push(`${name(from)} to ${name(to)}`);
-        } else {
-            words.push(...values.slice(i, j + 1).map(name));
-        }
-        i = j + 1;
-    }
-    return joinWords(words, word);
-}
-
 /** The step of an evenly spaced list that starts at `min` and covers the whole range (`*\/15`), else undefined. */
 function stepOf(values: readonly number[], min: number, max: number): number | undefined {
     const [first, second] = values;
@@ -59,31 +32,10 @@ function stepOf(values: readonly number[], min: number, max: number): number | u
     return even && (values.at(-1) ?? 0) + step > max ? step : undefined;
 }
 
-const isAll = (values: readonly number[], range: { min: number; max: number }) =>
-    values.length === range.max - range.min + 1;
-
 function every(ms: number): string {
     const [size, unit] = UNITS.find(([size]) => ms % size === 0) ?? [1, 'millisecond'];
     const n = ms / size;
     return n === 1 ? `every ${unit}` : `every ${n} ${unit}s`;
-}
-
-const dayName = (day: number) => DAY_NAMES[day] ?? '';
-
-/** "if it is a Monday or Friday": the weekday condition when day-of-month is restricted too. */
-function weekdayCondition(days: readonly number[]): string {
-    const noun =
-        days.join() === '1,2,3,4,5' ? 'a weekday'
-        : days.join() === '0,6' ? 'a weekend day'
-        : `a ${listOf(days, dayName, 'or')}`;
-    return `if it is ${noun}`;
-}
-
-function daysOfWeek(days: readonly number[]): string {
-    if (days.length === 7) return '';
-    if (days.join() === '1,2,3,4,5') return 'on weekdays';
-    if (days.join() === '0,6') return 'on weekends';
-    return `on ${listOf(days, dayName)}`;
 }
 
 /** The time-of-day part, and whether it is a plain list of times ("at 09:00 and 17:00"). */
@@ -132,15 +84,8 @@ function cronTimes(s: CronSchedule): { text: string; listed: boolean } {
 }
 
 function describeCron(s: CronSchedule): string {
-    const weekdays = daysOfWeek(s.daysOfWeek);
-    const monthDays = isAll(s.daysOfMonth, CRON_RANGES.daysOfMonth) ? '' : `on day ${listOf(s.daysOfMonth)} of the month`;
-    const months = isAll(s.months, CRON_RANGES.months) ? '' : `in ${listOf(s.months, month => MONTH_NAMES[month - 1] ?? '')}`;
     const times = cronTimes(s);
-    const days =
-        weekdays !== '' && monthDays !== ''
-            ? `${monthDays}, ${weekdayCondition(s.daysOfWeek)}`
-            : weekdays || monthDays || (times.listed && months === '' ? 'every day' : '');
-    return [times.text, days, months].filter(Boolean).join(' ');
+    return [times.text, describeCronDays(s, times.listed)].filter(Boolean).join(' ');
 }
 
 /**
@@ -160,7 +105,7 @@ export function describeSchedule(input: ScheduleInput): string {
         case 'window': {
             const withSeconds = schedule.startSec % 60 !== 0 || schedule.endSec % 60 !== 0;
             const window = `between ${timeOfDay(schedule.startSec, withSeconds)} and ${timeOfDay(schedule.endSec, withSeconds)}`;
-            const days = daysOfWeek(schedule.daysOfWeek);
+            const days = describeDaysOfWeek(schedule.daysOfWeek);
             return days === '' ? `once a day ${window}` : `once ${window} ${days}`;
         }
         case 'cron':

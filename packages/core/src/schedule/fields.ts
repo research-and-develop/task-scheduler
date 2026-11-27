@@ -29,7 +29,7 @@ function invalid(path: string, message: string): never {
     throw new ScheduleError(ErrorCode.INVALID_SCHEDULE, message, path);
 }
 
-function sortedUnique<T extends number>(values: Iterable<T>): readonly T[] {
+export function sortedUnique<T extends number>(values: Iterable<T>): readonly T[] {
     return Object.freeze([...new Set(values)].sort((a, b) => a - b));
 }
 
