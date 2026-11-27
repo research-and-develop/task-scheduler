@@ -1,7 +1,7 @@
 ---
 type: plan
 title: Core API upgrade
-status: draft
+status: in-progress
 created: 2026-11-27
 updated: 2026-11-27
 scope: packages/core
@@ -677,7 +677,7 @@ Each milestone ends in a review stop: everything committed, `npm run check` gree
 Each step is one commit. Each keeps `npm run check` green, updates the package README, the CHANGELOG, the matching
 `docs/core/` page, `index.ts` and `api.types.ts` for what it adds, and ticks its own box here.
 
-1. [ ] **Engine groundwork.**
+1. [x] **Engine groundwork.**
    - `endSequence`, `PendingRun.input`/`args`/`previous`, `TaskState` with today's fields only, `registry.replace`,
      `pause.ts` with the paused-then-event-then-drop order, plus the file splits (`api.ts`, `run-guards.ts`,
      `children.ts`, `task/snapshot.ts`).
@@ -752,4 +752,20 @@ What this round leaves for persistence:
 
 ## Changes while building
 
-(none yet)
+**2026-11-27 (M1, step 1):**
+- **`PendingRun.previous` landed early,** in the Phase 2 fix `efe0345`: a retry waiting for a `maxConcurrent` slot and
+  dropped by `pause()`/`remove()`/`stop()` resolved `trigger()` with `null`. Step 1 builds on it (`RetryRun`, `isRetry`).
+- **`registry.replace(task)` takes no `raw` yet.** Nothing keeps the raw definition until `update()` needs it to merge
+  patches (step 7, rule 8).
+- **`pauseTask` takes no reason and isn't in `SettleDeps` yet.** Both arrive with auto-pause in step 5 (rule 8). The
+  fixed order (paused, `task:paused`, then `dropPending`) is in place and tested.
+- **The queue step isn't gated on `paused`.** Pausing empties the queue, so anything queued afterwards is a manual run,
+  and manual runs ignore pause. Gating it would strand them. Regression test: "a manual run queued while the task is
+  paused still starts when the current run ends".
+- **Skips don't go through `endSequence`.** A run skipped when it's asked for (overlap, paused, queue-full,
+  parent-failed) never was a sequence and changes no counter, so it only settles its caller with `null`. Runs dropped
+  without a reason (`stop()`, `remove()`, the runaway guard) do go through it with `final = null`.
+- **The "can't happen" branch in `#execute`** ends the request with `final = null` and then re-arms the task itself, so
+  an `every` task can't silently stop.
+- **`api.ts` holds `Scheduler`, `StopOptions` and `createApi`.** `stop()` and `activate()` stay in `create-scheduler.ts`,
+  which wires the parts (98 lines). `dispatcher.ts` is 234 lines: the guard moved out, `#endUnstarted` came in.

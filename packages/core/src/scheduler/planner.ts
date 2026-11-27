@@ -34,7 +34,7 @@ export class Planner {
         if (
             task.trigger.kind !== 'schedule' ||
             runtime.disabled ||
-            runtime.paused ||
+            runtime.state.paused ||
             runtime.removed ||
             !this.#ctx.isRunning()
         ) {
@@ -44,7 +44,7 @@ export class Planner {
         this.disarm(runtime);
 
         const { clock, random } = this.#ctx.options;
-        const last = runtime.lastScheduledFor;
+        const last = runtime.state.lastScheduledFor;
         const cursor: ScheduleCursor =
             last === undefined ? { after: clock.now() } : { after: Math.max(clock.now(), last), last };
 
@@ -67,7 +67,7 @@ export class Planner {
         runtime.timer = clock.setTimer(at, () => {
             runtime.timer = undefined;
             runtime.nextRunAt = undefined;
-            runtime.lastScheduledFor = at;
+            runtime.state.lastScheduledFor = at;
             this.#onDue(runtime, at);
             if (schedule.kind !== 'interval') {
                 this.arm(runtime);

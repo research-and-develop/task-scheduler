@@ -4,21 +4,11 @@ import type { Executor } from '../execute/executor.ts';
 import { runTask, type FinishedRun } from '../run/run-task.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Planner } from './planner.ts';
-import { isBusy, type PendingRun, type TaskRuntime } from './runtime.ts';
-import { abandonRetries, abandonWaitingRetry, settleRun, type SettleDeps } from './settle.ts';
+import { MAX_QUEUED_RUNS, RUNAWAY_STARTS_PER_SECOND, skipMessage, withinRate } from './run-guards.ts';
+import { isBusy, isRetry, type PendingRun, type TaskRuntime } from './runtime.ts';
+import { endSequence } from './sequence.ts';
+import { abandonRetries, abandonRetry, settleRun, type SettleDeps } from './settle.ts';
 import { Slots } from './slots.ts';
-
-/** More starts than this within one second means something is looping; the task gets disabled. */
-export const RUNAWAY_STARTS_PER_SECOND = 1000;
-/** `overlap: 'queue'` keeps at most this many runs waiting per task; later ones are skipped (`queue-full`). */
-export const MAX_QUEUED_RUNS = 100;
-
-const SKIP_REASONS: Readonly<Record<SkipReason, string>> = {
-    overlap: 'the previous run is still in progress',
-    'queue-full': `${MAX_QUEUED_RUNS} runs are already queued`,
-    paused: 'the task is paused',
-    'parent-failed': 'a parent run did not succeed'
-};
 
 interface Waiter {
     readonly runtime: TaskRuntime;
@@ -65,7 +55,7 @@ export class Dispatcher {
             run.settled?.(null);
             return;
         }
-        if (runtime.paused && run.trigger !== 'manual') {
+        if (runtime.state.paused && run.trigger !== 'manual') {
             this.#skip(runtime, run, 'paused');
             return;
         }
@@ -117,10 +107,8 @@ export class Dispatcher {
         // After the queue is empty, so ending a retried sequence can't start a queued run.
         abandonRetries(this.#settle, runtime);
         for (const run of dropped) {
-            if (run.previous !== undefined) {
-                abandonWaitingRetry(this.#settle, runtime, run, run.previous);
-            } else if (reason === undefined) {
-                run.settled?.(null);
+            if (reason === undefined || isRetry(run)) {
+                this.#endUnstarted(runtime, run);
             } else {
                 this.#skip(runtime, run, reason);
             }
@@ -141,15 +129,28 @@ export class Dispatcher {
             trigger: run.trigger,
             ...(run.parents.length === 0 ? {} : { parentRunIds: run.parents.map(parent => parent.record.id) })
         });
-        const level = reason === 'overlap' || reason === 'queue-full' ? 'warn' : 'debug';
-        this.#ctx.log(level, `skipped a ${run.trigger} run: ${SKIP_REASONS[reason]}`, runtime.task.name);
+        const { level, message } = skipMessage(reason, run.trigger);
+        this.#ctx.log(level, message, runtime.task.name);
         run.settled?.(null);
+    }
+
+    /**
+     * Ends a run request that never started: a retry ends its sequence (abandoned) with the attempt
+     * that failed; anything else had no sequence.
+     */
+    #endUnstarted(runtime: TaskRuntime, run: PendingRun): void {
+        if (isRetry(run)) {
+            abandonRetry(this.#settle, runtime, run);
+        } else {
+            endSequence(this.#settle, runtime, run, null, 'abandoned');
+        }
     }
 
     /** Starts an attempt once a slot is free, without the overlap check (used for retries and queued runs). */
     #start(runtime: TaskRuntime, run: PendingRun): void {
-        if (!this.#withinRate(runtime)) {
-            run.settled?.(null);
+        if (!withinRate(runtime, this.#ctx.options.clock.now())) {
+            this.#tripRunawayGuard(runtime);
+            this.#endUnstarted(runtime, run);
             return;
         }
         runtime.waiting++;
@@ -175,12 +176,15 @@ export class Dispatcher {
     }
 
     async #execute(runtime: TaskRuntime, run: PendingRun, id: string, cancelSignal: AbortSignal): Promise<void> {
+        // The definition as of now: a later change to the task applies from its next attempt.
         const { task } = runtime;
         const { events, options } = this.#ctx;
+        const { trigger, attempt, scheduledFor, parents, input } = run;
+        const args = run.args === undefined ? task.args : run.args.value;
         let finished: FinishedRun | undefined;
         try {
             finished = await runTask(
-                { task, id, trigger: run.trigger, attempt: run.attempt, scheduledFor: run.scheduledFor, parents: run.parents },
+                { task, id, trigger, attempt, scheduledFor, parents, input, args },
                 {
                     clock: options.clock,
                     executor: this.#executor,
@@ -204,7 +208,8 @@ export class Dispatcher {
         }
         try {
             if (finished === undefined) {
-                run.settled?.(null);
+                endSequence(this.#settle, runtime, run, null, 'abandoned');
+                // Keep an `every` task alive; its next run is normally planned from a finished one.
                 this.#planner.arm(runtime);
             } else {
                 settleRun(this.#settle, runtime, run, finished);
@@ -214,15 +219,8 @@ export class Dispatcher {
         }
     }
 
-    /** Runaway guard: far more starts per second than any schedule allows means a bug; disable the task. */
-    #withinRate(runtime: TaskRuntime): boolean {
-        const now = this.#ctx.options.clock.now();
-        const recent = runtime.recentStarts.filter(start => start > now - 1000);
-        recent.push(now);
-        runtime.recentStarts = recent;
-        if (recent.length <= RUNAWAY_STARTS_PER_SECOND) {
-            return true;
-        }
+    /** Far more starts per second than any schedule allows means a bug: disable the task and drop its pending runs. */
+    #tripRunawayGuard(runtime: TaskRuntime): void {
         this.#planner.disable(
             runtime,
             new TaskSchedulerError(
@@ -232,6 +230,5 @@ export class Dispatcher {
             )
         );
         this.dropPending(runtime);
-        return false;
     }
 }

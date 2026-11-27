@@ -3,7 +3,7 @@ import type { Executor } from '../execute/executor.ts';
 import type { LogEntry } from '../log/logger.ts';
 import type { ActionContext, LogInput, NormalizedTask } from '../task/types.ts';
 import type { Clock } from '../time/clock.ts';
-import { extendChain, inputFrom, type ChainLink } from './chain.ts';
+import { extendChain, type ChainLink } from './chain.ts';
 import { fromThrow, toRunError, type ActionOutcome } from './outcome.ts';
 import type { RunOutcome, RunRecord, RunSummary, RunTrigger } from './types.ts';
 
@@ -17,6 +17,10 @@ export interface RunRequest {
     readonly scheduledFor: number;
     /** The parent runs, for `trigger: 'dependency'`, in the order of the task's `after`. */
     readonly parents: readonly ChainLink[];
+    /** `ctx.input`, worked out by the caller when the run was asked for. */
+    readonly input: unknown;
+    /** `ctx.args`. */
+    readonly args: unknown;
 }
 
 export interface RunDeps {
@@ -49,7 +53,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
  * the signal keeps running in the background, but its result is discarded.
  */
 export async function runTask(request: RunRequest, deps: RunDeps): Promise<FinishedRun> {
-    const { task, id, trigger, attempt, scheduledFor, parents } = request;
+    const { task, id, trigger, attempt, scheduledFor, parents, input: runInput, args } = request;
     const startedAt = deps.clock.now();
     const chain: readonly RunSummary[] = extendChain(parents);
 
@@ -105,8 +109,8 @@ export async function runTask(request: RunRequest, deps: RunDeps): Promise<Finis
               );
 
     const context: ActionContext = Object.freeze({
-        args: task.args,
-        input: inputFrom(task.trigger, parents),
+        args,
+        input: runInput,
         signal: controller.signal,
         task: Object.freeze(task.group === undefined ? { name: task.name } : { name: task.name, group: task.group }),
         run: Object.freeze({ id, trigger, attempt, scheduledFor: new Date(scheduledFor), startedAt: new Date(startedAt) }),

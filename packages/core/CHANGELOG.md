@@ -28,16 +28,24 @@ First release of the TypeScript rewrite.
 
 - Cron, window and one-off schedules plan their next run when the current one comes due, not when it finishes. A slow run no longer shifts them, and a tick during a run follows `overlap`; the default `skip` emits `run:skipped`.
 - `RunRecord.parentRunId` is now `parentRunIds` (a list).
+- `run:skipped` carries `trigger` and `parentRunIds?`, and its `reason` can also be `queue-full` or `paused`.
+- `TaskTrigger` for dependent tasks is `{ kind: 'after', parents, fanIn }`.
+
+### Changed in the core API upgrade
+
+- **A given-up retry ends its sequence quietly.** When `pause()`, `remove()`, `stop()` or the runaway guard drops a
+  pending retry, `trigger()` resolves with the failed attempt, and the task's children neither run nor get a
+  `parent-failed` skip. Before, they got the skip, even during `stop()`.
+- **`task:paused` comes first.** It is emitted before the `run:skipped` events of the runs that the pause drops.
 
 ### Fixed in Phase 2
 
 - A retry that was waiting for a free slot (`maxConcurrent`) and got dropped by `pause()`, `remove()` or `stop()` made
   `trigger()` resolve with `null` and emitted a stray `run:skipped`. Its sequence now ends with the failed attempt, as for
-  a retry still waiting on its timer, and children get `parent-failed`.
+  a retry still waiting on its timer.
+- When the runaway guard tripped on a retry, `trigger()` resolved with `null`. It now resolves with the failed attempt.
 - `describeSchedule` said "between 09:00 and 17:59" for once-an-hour schedules such as `{ cron: '0 9-17 * * *' }`. It
   now says "every hour from 09:00 to 17:00".
-- `run:skipped` carries `trigger` and `parentRunIds?`, and its `reason` can also be `queue-full` or `paused`.
-- `TaskTrigger` for dependent tasks is `{ kind: 'after', parents, fanIn }`.
 
 ### Added
 

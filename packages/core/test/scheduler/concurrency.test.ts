@@ -123,8 +123,8 @@ describe('regression: a retry waiting for a slot', () => {
         const record = await result;
         expect(record?.outcome).toBe('failure');
         expect(record?.attempt).toBe(1);
-        expect(skipped).toEqual(how === 'pause' ? [expect.objectContaining({ task: 'child', reason: 'parent-failed' })] : expect.any(Array));
-        expect(skipped).not.toContainEqual(expect.objectContaining({ task: 'a' }));
+        // An abandoned sequence ends quietly: no run:skipped for the task or its children.
+        expect(skipped).toEqual([]);
         gate.resolve();
         await scheduler.stop();
     });

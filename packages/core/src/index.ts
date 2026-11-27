@@ -1,7 +1,7 @@
 // Public API. Everything else under src/ is internal and may change without notice.
 
 export { createScheduler } from './scheduler/create-scheduler.ts';
-export type { Scheduler, StopOptions } from './scheduler/create-scheduler.ts';
+export type { Scheduler, StopOptions } from './scheduler/api.ts';
 export type { SchedulerControls } from './scheduler/controls.ts';
 export type { SchedulerOptions } from './scheduler/options.ts';
 export type { SchedulerState } from './scheduler/lifecycle.ts';
@@ -14,10 +14,9 @@ export type {
     OverlapPolicy,
     ScheduledTaskDefinition,
     TaskDefinition,
-    TaskSnapshot,
-    TaskStatus,
     TaskTrigger
 } from './task/types.ts';
+export type { TaskSnapshot, TaskStatus } from './task/snapshot.ts';
 
 export { parseSchedule } from './schedule/parse.ts';
 export { MAX_PREVIEW_RUNS, nextRun, nextRuns } from './schedule/next-run.ts';

@@ -3,6 +3,7 @@ import type { RunRecord } from '../run/types.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Dispatcher } from './dispatcher.ts';
 import type { Lifecycle } from './lifecycle.ts';
+import { pauseTask, resumeTask } from './pause.ts';
 import type { Planner } from './planner.ts';
 import type { TaskRuntime } from './runtime.ts';
 
@@ -45,24 +46,8 @@ export interface ControlDeps {
 export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlDeps): SchedulerControls {
     const { registry, events } = ctx;
 
-    const pause = (runtime: TaskRuntime): boolean => {
-        if (runtime.paused) return false;
-        runtime.paused = true;
-        planner.disarm(runtime);
-        dispatcher.dropPending(runtime, 'paused');
-        events.emit('task:paused', { task: runtime.task.name });
-        ctx.log('info', 'paused', runtime.task.name);
-        return true;
-    };
-
-    const resume = (runtime: TaskRuntime): boolean => {
-        if (!runtime.paused) return false;
-        runtime.paused = false;
-        planner.arm(runtime);
-        events.emit('task:resumed', { task: runtime.task.name });
-        ctx.log('info', 'resumed', runtime.task.name);
-        return true;
-    };
+    const pause = (runtime: TaskRuntime) => pauseTask({ ctx, planner, dispatcher }, runtime);
+    const resume = (runtime: TaskRuntime) => resumeTask({ ctx, planner, dispatcher }, runtime);
 
     const inGroup = (group: string) => registry.all().filter(runtime => runtime.task.group === group);
 
@@ -88,6 +73,7 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
                     trigger: 'manual',
                     scheduledFor: ctx.options.clock.now(),
                     parents: [],
+                    input: undefined,
                     attempt: 1,
                     settled
                 });

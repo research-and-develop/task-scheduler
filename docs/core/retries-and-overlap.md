@@ -33,8 +33,9 @@ retry: {
 | `cancelled` (`cancel(runId)` or `stop()`) | no |
 
 **When retries stop early:**
-- **`pause()`** drops a pending retry. The sequence ends with the failed attempt.
-- **`remove()`** and **`stop()`** do the same.
+- **`pause()`** drops a pending retry. The sequence ends with the failed attempt: `trigger()` resolves with it, and the
+  task's children neither run nor get a `parent-failed` skip. The sequence was given up, not finished.
+- **`remove()`** and **`stop()`** do the same, and so does the runaway guard when it disables a task.
 
 **Interaction with the schedule:**
 - **`every`:** counts from the end of the *final* attempt.

@@ -1,7 +1,9 @@
 import type { ChainLink } from '../run/chain.ts';
 import type { FinishedRun } from '../run/run-task.ts';
 import type { RunRecord, RunTrigger } from '../run/types.ts';
-import type { NormalizedTask, TaskSnapshot, TaskStatus } from '../task/types.ts';
+import type { TaskSnapshot, TaskStatus } from '../task/snapshot.ts';
+import { initialTaskState, type TaskState } from '../task/task-state.ts';
+import type { NormalizedTask } from '../task/types.ts';
 import type { Timer } from '../time/clock.ts';
 
 /** A run that was asked for but hasn't started: a due schedule, a parent's success, a manual trigger, a retry. */
@@ -10,6 +12,10 @@ export interface PendingRun {
     /** When it was due, epoch ms. */
     readonly scheduledFor: number;
     readonly parents: readonly ChainLink[];
+    /** `ctx.input`, worked out when the run was asked for, so a later change to the task can't mismatch it. */
+    readonly input: unknown;
+    /** `ctx.args` for this run only. Absent: the task's `args` as of when the attempt starts. */
+    readonly args?: { readonly value: unknown };
     readonly attempt: number;
     /** For a retry: the attempt that failed. It becomes the sequence's result if the retry is dropped before it starts. */
     readonly previous?: FinishedRun;
@@ -17,29 +23,30 @@ export interface PendingRun {
     readonly settled?: (record: RunRecord | null) => void;
 }
 
+/** A retry: the next attempt of a sequence, carrying the attempt that failed. */
+export type RetryRun = PendingRun & { readonly previous: FinishedRun };
+
+export const isRetry = (run: PendingRun): run is RetryRun => run.previous !== undefined;
+
 /** A failed attempt waiting to be tried again. */
 export interface PendingRetry {
     readonly timer: Timer;
-    readonly next: PendingRun;
-    /** The attempt that failed; it becomes the sequence's result if the retry is abandoned. */
-    readonly failed: FinishedRun;
+    readonly next: RetryRun;
 }
 
-/** The scheduler's mutable bookkeeping for one task. Never handed out; `snapshot()` is the public view. */
+/** The scheduler's bookkeeping for one task. Never handed out; `snapshot()` is the public view. */
 export interface TaskRuntime {
-    readonly task: NormalizedTask;
+    /** The current definition. Replaced only through `TaskRegistry.replace`, which keeps the graph in step. */
+    task: NormalizedTask;
+    /** The durable part, which a persistent store will save. */
+    readonly state: TaskState;
     disabled: boolean;
-    paused: boolean;
     /** The schedule has no more runs. */
     done: boolean;
     removed: boolean;
-    runCount: number;
     /** When the pending schedule timer fires. */
     nextRunAt?: number;
     timer?: Timer;
-    /** When the most recent scheduled run was due: the planner's cursor. */
-    lastScheduledFor?: number;
-    lastRun?: RunRecord;
     /** Start times of recent attempts, for the runaway guard. */
     recentStarts: number[];
     /** Attempts in progress. */
@@ -56,11 +63,10 @@ export interface TaskRuntime {
 export function createRuntime(task: NormalizedTask): TaskRuntime {
     return {
         task,
+        state: initialTaskState(),
         disabled: false,
-        paused: false,
         done: false,
         removed: false,
-        runCount: 0,
         recentStarts: [],
         active: 0,
         waiting: 0,
@@ -77,7 +83,7 @@ export function isBusy(runtime: TaskRuntime): boolean {
 
 export function statusOf(runtime: TaskRuntime): TaskStatus {
     if (runtime.disabled) return 'disabled';
-    if (runtime.paused) return 'paused';
+    if (runtime.state.paused) return 'paused';
     if (runtime.active > 0) return 'running';
     if (runtime.retries.size > 0) return 'retrying';
     if (runtime.waiting > 0) return 'queued';
@@ -86,14 +92,14 @@ export function statusOf(runtime: TaskRuntime): TaskStatus {
 }
 
 export function snapshot(runtime: TaskRuntime): TaskSnapshot {
-    const { task } = runtime;
+    const { task, state } = runtime;
     return Object.freeze({
         name: task.name,
         ...(task.group === undefined ? {} : { group: task.group }),
         trigger: task.trigger,
         status: statusOf(runtime),
-        runCount: runtime.runCount,
+        runCount: state.runCount,
         ...(runtime.nextRunAt === undefined ? {} : { nextRunAt: new Date(runtime.nextRunAt) }),
-        ...(runtime.lastRun === undefined ? {} : { lastRun: runtime.lastRun })
+        ...(state.lastRun === undefined ? {} : { lastRun: state.lastRun })
     });
 }

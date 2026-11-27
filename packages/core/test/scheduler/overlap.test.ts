@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunSkippedEvent } from '../../src/events/event-map.ts';
-import { MAX_QUEUED_RUNS } from '../../src/scheduler/dispatcher.ts';
+import { MAX_QUEUED_RUNS } from '../../src/scheduler/run-guards.ts';
 import type { OverlapPolicy } from '../../src/task/types.ts';
 import { local, wall } from '../helpers/local.ts';
 import { deferred, makeScheduler } from '../helpers/scheduler.ts';

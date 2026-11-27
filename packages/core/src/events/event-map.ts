@@ -1,6 +1,6 @@
 import type { LogEntry } from '../log/logger.ts';
 import type { RunRecord, RunTrigger } from '../run/types.ts';
-import type { TaskSnapshot } from '../task/types.ts';
+import type { TaskSnapshot } from '../task/snapshot.ts';
 
 /** Every event a scheduler emits, with its listener arguments. */
 export interface SchedulerEventMap {

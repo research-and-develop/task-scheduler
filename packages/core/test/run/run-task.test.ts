@@ -22,7 +22,11 @@ function setup(definition: Partial<TaskDefinition> & Pick<TaskDefinition, 'actio
         onStart: record => void started.push(record)
     };
     const task = normalizeTask({ name: 'job', schedule: { every: 1000 }, ...definition } as TaskDefinition);
-    const run = () => runTask({ task, id: 'run-1', trigger: 'schedule', attempt: 1, scheduledFor: clock.now() - 5, parents: [] }, deps);
+    const run = () =>
+        runTask(
+            { task, id: 'run-1', trigger: 'schedule', attempt: 1, scheduledFor: clock.now() - 5, parents: [], input: undefined, args: task.args },
+            deps
+        );
     return { clock, stop, logs, started, task, run };
 }
 
@@ -173,7 +177,9 @@ describe('runTask', () => {
                 trigger: 'dependency',
                 attempt: 1,
                 scheduledFor: clock.now(),
-                parents: [{ record: parentRecord, result: 'P', chain: [grand] }]
+                parents: [{ record: parentRecord, result: 'P', chain: [grand] }],
+                input: 'P',
+                args: undefined
             },
             deps
         );

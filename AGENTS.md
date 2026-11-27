@@ -17,7 +17,7 @@ User docs and the migration guide from the old JS scheduler are in [`packages/co
 |---|---|
 | `packages/core/src/index.ts` | The public API. Anything not exported here (or from `testing.ts`) is internal. |
 | `packages/core/src/<area>/` | `time/`, `schedule/`, `task/`, `run/`, `execute/`, `scheduler/`, `events/`, `log/`, `store/`, `util/` |
-| `packages/core/src/scheduler/` | `create-scheduler` (composition root), `planner` (timers), `dispatcher` (overlap, slots, starting attempts), `settle` (after an attempt: retries, children, queue), `controls` (trigger/pause/remove/cancel), `runtime` + `registry` (per-task state) |
+| `packages/core/src/scheduler/` | `create-scheduler` (composition root), `api` (the `Scheduler` methods), `planner` (timers), `dispatcher` (overlap, slots, starting attempts), `run-guards` (runaway guard, skip messages), `settle` (after an attempt: history, retry or end), `sequence` (`endSequence`: the one place a run request ends), `children` (dependents and joins), `controls` + `pause` (trigger/pause/remove/cancel), `runtime` + `registry` (per-task state; the durable part is `task/task-state.ts`) |
 | `packages/core/test/` | Mirrors `src/`. `helpers/` holds the fake-clock scheduler, `local()` dates and the property sweep. |
 | `packages/core/test/scheduler/regressions.test.ts` | One named test per bug ever fixed |
 | `scripts/guards/` | Guard tests: repo rules as tests (see *The suite is the linter*) |

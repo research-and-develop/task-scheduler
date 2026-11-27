@@ -35,6 +35,17 @@ export class TaskRegistry {
         return runtime;
     }
 
+    /**
+     * Swaps a task's definition in place, keeping its runtime state. The definitions used for graph
+     * checks change in the same step, so `children()` and `remove()` never see a stale graph.
+     */
+    replace(task: NormalizedTask): TaskRuntime {
+        const runtime = this.require(task.name);
+        runtime.task = task;
+        this.#tasks.set(task.name, task);
+        return runtime;
+    }
+
     remove(name: string): void {
         this.#runtimes.delete(name);
         this.#tasks.delete(name);
