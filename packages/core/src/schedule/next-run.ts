@@ -54,3 +54,31 @@ export function nextRun(schedule: ScheduleInput, options: NextRunOptions = {}): 
     const next = nextRunAt(parseSchedule(schedule), cursor, { random: options.random ?? mathRandom });
     return next === null ? null : new Date(next);
 }
+
+/** The most dates `nextRuns` returns in one call. */
+export const MAX_PREVIEW_RUNS = 1000;
+
+/**
+ * Previews the next `count` runs of a schedule (1 to 1000), e.g. `nextRuns({ cron: '0 9 * * Mon' }, 5)`.
+ * Stops early if the schedule ends. `every` schedules assume each run takes no time.
+ * Throws `ScheduleError` for an invalid schedule.
+ */
+export function nextRuns(schedule: ScheduleInput, count: number, options: NextRunOptions = {}): Date[] {
+    if (!Number.isInteger(count) || count < 1 || count > MAX_PREVIEW_RUNS) {
+        throw new RangeError(`count must be a whole number from 1 to ${MAX_PREVIEW_RUNS}, got ${count}`);
+    }
+    const parsed = parseSchedule(schedule);
+    const random = options.random ?? mathRandom;
+    let after = (options.after ?? new Date()).getTime();
+    let last = options.last?.getTime();
+    const runs: Date[] = [];
+    for (let next: number | null = 0; runs.length < count && next !== null; ) {
+        next = nextRunAt(parsed, last === undefined ? { after } : { after, last }, { random });
+        if (next !== null) {
+            runs.push(new Date(next));
+            after = next;
+            last = next;
+        }
+    }
+    return runs;
+}

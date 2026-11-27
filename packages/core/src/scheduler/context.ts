@@ -2,7 +2,7 @@ import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { SchedulerEventMap } from '../events/event-map.ts';
 import { TypedEmitter } from '../events/emitter.ts';
 import type { LogEntry, LogLevel } from '../log/logger.ts';
-import { TaskRegistry } from '../task/registry.ts';
+import { TaskRegistry } from './registry.ts';
 import type { ResolvedOptions } from './options.ts';
 
 /** What the scheduler's parts share: options, tasks, events, and safe ways to log and report errors. */

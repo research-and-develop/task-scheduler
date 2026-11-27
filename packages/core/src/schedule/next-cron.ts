@@ -1,11 +1,30 @@
 import { ErrorCode, ScheduleError } from '../errors.ts';
-import { addDays, dayOfWeek, fromWallClock, secondsOfDay, toWallClock, type CalendarDate } from '../time/calendar.ts';
-import type { Schedule, ScheduleCursor } from './types.ts';
+import {
+    addDays,
+    dayOfWeek,
+    daysInMonth,
+    fromWallClock,
+    secondsOfDay,
+    toWallClock,
+    type CalendarDate
+} from '../time/calendar.ts';
+import type { CronSchedule } from './cron-fields.ts';
+import type { ScheduleCursor } from './types.ts';
 
-type CronSchedule = Extract<Schedule, { kind: 'cron' }>;
-
-/** How far ahead the search looks before giving up. Unreachable with weekday-only fields; guards future field types. */
+/**
+ * How far ahead the search looks before giving up. Parsing rejects dates that never exist, so
+ * this is only reached by rare combinations (February 29 on a weekday) or a bug.
+ */
 export const CRON_HORIZON_DAYS = 366 * 5 + 2;
+
+/** Whether a calendar date is allowed by the schedule's day and month fields (all must match). */
+export function cronDayMatches(schedule: CronSchedule, date: CalendarDate): boolean {
+    return (
+        schedule.months.includes(date.month + 1) &&
+        schedule.daysOfMonth.includes(date.day) &&
+        schedule.daysOfWeek.includes(dayOfWeek(date))
+    );
+}
 
 /** First value in a sorted list that is >= `min`. */
 function firstAtLeast(values: readonly number[], min: number): number | undefined {
@@ -52,8 +71,10 @@ export function nextCron(schedule: CronSchedule, cursor: ScheduleCursor): number
     let date: CalendarDate = start;
     let fromSec = secondsOfDay(start) + 1;
 
-    for (let day = 0; day <= CRON_HORIZON_DAYS; day++) {
-        if (schedule.daysOfWeek.includes(dayOfWeek(date))) {
+    for (let day = 0; day <= CRON_HORIZON_DAYS; ) {
+        // A month that doesn't match is skipped whole, so `{ months: 'Dec' }` doesn't walk 330 days.
+        const step = schedule.months.includes(date.month + 1) ? 1 : daysInMonth(date) - date.day + 1;
+        if (step === 1 && cronDayMatches(schedule, date)) {
             for (let sec = firstTimeAtOrAfter(schedule, fromSec); sec !== undefined; sec = firstTimeAtOrAfter(schedule, sec + 1)) {
                 const at = fromWallClock(date, sec);
                 if (at > cursor.after) {
@@ -61,7 +82,8 @@ export function nextCron(schedule: CronSchedule, cursor: ScheduleCursor): number
                 }
             }
         }
-        date = addDays(date, 1);
+        date = addDays(date, step);
+        day += step;
         fromSec = 0;
     }
 

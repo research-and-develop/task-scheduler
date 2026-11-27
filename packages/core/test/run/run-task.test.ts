@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ErrorCode } from '../../src/errors.ts';
+import { ErrorCode, TaskSchedulerError } from '../../src/errors.ts';
 import { inProcessExecutor } from '../../src/execute/in-process.ts';
 import type { LogEntry } from '../../src/log/logger.ts';
 import { runTask, type RunDeps } from '../../src/run/run-task.ts';
@@ -16,14 +16,13 @@ function setup(definition: Partial<TaskDefinition> & Pick<TaskDefinition, 'actio
     const started: RunRecord[] = [];
     const deps: RunDeps = {
         clock,
-        createId: () => 'run-1',
         executor: inProcessExecutor,
-        stopSignal: stop.signal,
+        cancelSignal: stop.signal,
         writeLog: async entry => void logs.push(entry),
         onStart: record => void started.push(record)
     };
     const task = normalizeTask({ name: 'job', schedule: { every: 1000 }, ...definition } as TaskDefinition);
-    const run = () => runTask({ task, trigger: 'schedule', scheduledFor: clock.now() - 5 }, deps);
+    const run = () => runTask({ task, id: 'run-1', trigger: 'schedule', attempt: 1, scheduledFor: clock.now() - 5, parents: [] }, deps);
     return { clock, stop, logs, started, task, run };
 }
 
@@ -36,6 +35,7 @@ describe('runTask', () => {
             id: 'run-1',
             task: 'job',
             trigger: 'schedule',
+            attempt: 1,
             outcome: 'success',
             exitCode: 0,
             durationMs: 0,
@@ -105,12 +105,20 @@ describe('runTask', () => {
         expect(finished.result).toBeUndefined();
     });
 
-    it('cancels when the scheduler stops', async () => {
+    it('cancels when the cancel signal fires, using its reason as the error', async () => {
+        const { run, stop } = setup({ action: () => new Promise(() => {}) });
+        const pending = run();
+        stop.abort(new TaskSchedulerError(ErrorCode.CANCELLED, 'cancelled by request'));
+        const { record } = await pending;
+        expect(record).toMatchObject({ outcome: 'cancelled', error: { code: ErrorCode.CANCELLED, message: 'cancelled by request' } });
+    });
+
+    it('wraps a cancel reason that is not a scheduler error', async () => {
         const { run, stop } = setup({ action: () => new Promise(() => {}) });
         const pending = run();
         stop.abort();
         const { record } = await pending;
-        expect(record).toMatchObject({ outcome: 'cancelled', error: { code: ErrorCode.CANCELLED } });
+        expect(record).toMatchObject({ outcome: 'cancelled', error: { code: ErrorCode.CANCELLED, message: 'the run was cancelled' } });
     });
 
     it('cancels at once if the scheduler already stopped', async () => {
@@ -141,6 +149,7 @@ describe('runTask', () => {
             id: 'parent-run',
             task: 'parent',
             trigger: 'schedule' as const,
+            attempt: 1,
             scheduledFor: 'x',
             startedAt: 's',
             finishedAt: 'f',
@@ -151,17 +160,24 @@ describe('runTask', () => {
         const grand = { id: 'g', task: 'grand', startedAt: 's', finishedAt: 'f', durationMs: 1, result: 'G' };
         const deps = {
             clock,
-            createId: () => 'child-run',
             executor: inProcessExecutor,
-            stopSignal: new AbortController().signal,
+            cancelSignal: new AbortController().signal,
             writeLog: vi.fn(async () => {}),
             onStart: vi.fn()
         };
+        const child = normalizeTask({ name: 'child', after: 'parent', action: ctx => void (seen = ctx) });
         const finished = await runTask(
-            { task, trigger: 'dependency', scheduledFor: clock.now(), parent: { record: parentRecord, result: 'P', chain: [grand] } },
+            {
+                task: child,
+                id: 'child-run',
+                trigger: 'dependency',
+                attempt: 1,
+                scheduledFor: clock.now(),
+                parents: [{ record: parentRecord, result: 'P', chain: [grand] }]
+            },
             deps
         );
-        expect(finished.record.parentRunId).toBe('parent-run');
+        expect(finished.record.parentRunIds).toEqual(['parent-run']);
         expect(seen!.input).toBe('P');
         expect(seen!.chain.map(link => [link.task, link.result])).toEqual([
             ['parent', 'P'],

@@ -4,6 +4,10 @@ export const ErrorCode = {
     INVALID_TASK: 'INVALID_TASK',
     /** A task with the same name was already added. */
     DUPLICATE_TASK: 'DUPLICATE_TASK',
+    /** No task with the given name exists (`trigger`, `pause`, `resume`, `remove`). */
+    UNKNOWN_TASK: 'UNKNOWN_TASK',
+    /** A task can't be removed while other tasks run `after` it. */
+    HAS_DEPENDENTS: 'HAS_DEPENDENTS',
     /** A task's `after` names a task that doesn't exist. */
     UNKNOWN_PARENT: 'UNKNOWN_PARENT',
     /** Tasks depend on each other in a loop. */
@@ -20,7 +24,7 @@ export const ErrorCode = {
     RUNAWAY_TASK: 'RUNAWAY_TASK',
     /** A run exceeded its task's `timeout`. */
     TIMEOUT: 'TIMEOUT',
-    /** A run was cancelled because the scheduler stopped. */
+    /** A run was cancelled: the scheduler stopped, or `cancel(runId)` was called. */
     CANCELLED: 'CANCELLED',
     /** Something outside a run failed (store, logger, event listener). */
     INTERNAL: 'INTERNAL'

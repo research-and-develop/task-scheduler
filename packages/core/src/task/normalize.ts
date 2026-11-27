@@ -1,11 +1,24 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import { parseSchedule } from '../schedule/parse.ts';
 import { parseDuration } from '../time/duration.ts';
-import type { NormalizedTask, TaskDefinition, TaskTrigger } from './types.ts';
+import { parseRetry, type RetryPolicy } from './retry.ts';
+import type { NormalizedTask, OverlapPolicy, TaskDefinition, TaskTrigger } from './types.ts';
 
 export const TASK_NAME_PATTERN = /^[A-Za-z0-9_.:-]{1,80}$/;
 
-const KNOWN_KEYS = new Set(['name', 'action', 'args', 'group', 'timeout', 'schedule', 'runOnStart', 'after']);
+const KNOWN_KEYS = new Set([
+    'name',
+    'action',
+    'args',
+    'group',
+    'timeout',
+    'retry',
+    'overlap',
+    'schedule',
+    'runOnStart',
+    'after'
+]);
+const OVERLAP_POLICIES: readonly OverlapPolicy[] = ['skip', 'queue', 'allow'];
 
 /** Options from the previous API, with what replaced them. */
 const RENAMED_KEYS: Readonly<Record<string, string>> = {
@@ -83,25 +96,47 @@ export function normalizeTask(definition: TaskDefinition): NormalizedTask {
             runOnStart: definition.runOnStart === true
         });
     } else {
-        if (typeof definition.after !== 'string' || !TASK_NAME_PATTERN.test(definition.after)) {
-            invalid(`"after" must be the name of another task, got ${JSON.stringify(definition.after)}`, name);
-        }
         if (definition.runOnStart !== undefined) {
             invalid('"runOnStart" only applies to tasks with a "schedule"; a task with "after" runs when its parent finishes', name);
         }
-        if (definition.after === name) {
-            invalid('a task can\'t run after itself', name);
-        }
-        trigger = Object.freeze({ kind: 'after', parent: definition.after });
+        trigger = parseAfter(definition.after, name);
     }
+
+    if (definition.overlap !== undefined && !OVERLAP_POLICIES.includes(definition.overlap)) {
+        invalid(`"overlap" must be one of ${OVERLAP_POLICIES.map(p => `"${p}"`).join(', ')}, got ${JSON.stringify(definition.overlap)}`, name);
+    }
+    const retry: RetryPolicy | undefined = definition.retry === undefined ? undefined : parseRetry(definition.retry, name);
 
     const task: NormalizedTask = {
         name,
         action: definition.action,
         args: definition.args,
         trigger,
+        overlap: definition.overlap ?? 'skip',
         ...(definition.group === undefined ? {} : { group: definition.group }),
-        ...(timeoutMs === undefined ? {} : { timeoutMs })
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        ...(retry === undefined ? {} : { retry })
     };
     return Object.freeze(task);
+}
+
+/** `after: 'a'` or `after: ['a', 'b']`: names of other tasks, at least one, no repeats. */
+function parseAfter(after: unknown, name: string): TaskTrigger {
+    const fanIn = Array.isArray(after);
+    const parents: unknown[] = fanIn ? [...after] : [after];
+    if (parents.length === 0) {
+        invalid('"after" must name at least one task', name);
+    }
+    for (const parent of parents) {
+        if (typeof parent !== 'string' || !TASK_NAME_PATTERN.test(parent)) {
+            invalid(`"after" must name other tasks, got ${JSON.stringify(parent)}`, name);
+        }
+        if (parent === name) {
+            invalid('a task can\'t run after itself', name);
+        }
+    }
+    if (new Set(parents).size !== parents.length) {
+        invalid(`"after" lists a task twice: ${JSON.stringify(after)}`, name);
+    }
+    return Object.freeze({ kind: 'after', parents: Object.freeze(parents as string[]), fanIn });
 }

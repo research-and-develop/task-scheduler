@@ -15,7 +15,12 @@ export const SWEEP_SCHEDULES: readonly ScheduleInput[] = [
     { hours: 1, minutes: 30 }, // repeated during fall-back in some zones
     { between: '09:00-11:00', days: 'Mon,Wed' },
     { between: '01:00-03:00' },
-    { between: '00:00-23:59:59' }
+    { between: '00:00-23:59:59' },
+    { daysOfMonth: 31, hours: 6 }, // skips short months
+    { daysOfMonth: '1-7', days: 'Mon', hours: 9 }, // first Monday of the month
+    { months: 'Mar,Oct', daysOfMonth: '25-31', days: 'Sun', hours: 2, minutes: 30 }, // EU DST Sundays
+    { daysOfMonth: 29, months: 'Feb', hours: 12 }, // leap days only
+    { cron: '0 */20 8-18 * * Mon-Fri' }
 ];
 
 const HOUR = 3_600_000;

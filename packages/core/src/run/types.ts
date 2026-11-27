@@ -4,8 +4,10 @@ export type RunTrigger =
     | 'schedule'
     /** `runOnStart`: once when the scheduler starts (or when added to a running scheduler). */
     | 'startup'
-    /** Its parent task (`after`) finished successfully. */
-    | 'dependency';
+    /** Its parent task (`after`) finished successfully; with several parents, all of them did. */
+    | 'dependency'
+    /** `scheduler.trigger(name)`. */
+    | 'manual';
 
 /** How a finished run ended. */
 export type RunOutcome =
@@ -15,7 +17,7 @@ export type RunOutcome =
     | 'failure'
     /** The task's `timeout` passed first. */
     | 'timeout'
-    /** The scheduler stopped before the run finished. */
+    /** The scheduler stopped before the run finished, or `cancel(runId)` was called. */
     | 'cancelled';
 
 /** A JSON-safe description of an error. */
@@ -34,9 +36,11 @@ export interface RunRecord {
     readonly id: string;
     readonly task: string;
     readonly trigger: RunTrigger;
-    /** The run of the parent task that triggered this one (`trigger: 'dependency'`). */
-    readonly parentRunId?: string;
-    /** When the run was due. */
+    /** 1 for the first try; retries count up from there. Every attempt is its own record. */
+    readonly attempt: number;
+    /** The parent runs that triggered this one (`trigger: 'dependency'`), in the order of the task's `after`. */
+    readonly parentRunIds?: readonly string[];
+    /** When the run (or this retry) was due. */
     readonly scheduledFor: string;
     readonly startedAt: string;
     readonly finishedAt?: string;

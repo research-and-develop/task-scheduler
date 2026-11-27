@@ -17,7 +17,7 @@ describe('dependent tasks (after)', () => {
         expect(ctx.run.trigger).toBe('dependency');
         const [childRun] = await scheduler.history({ task: 'child' });
         const [parentRun] = await scheduler.history({ task: 'parent' });
-        expect(childRun?.parentRunId).toBe(parentRun?.id);
+        expect(childRun?.parentRunIds).toEqual([parentRun?.id]);
     });
 
     it('get no timer of their own and only run through their parent', async () => {

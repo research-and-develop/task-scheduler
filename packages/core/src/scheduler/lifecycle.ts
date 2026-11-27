@@ -8,10 +8,9 @@ import { ErrorCode, TaskSchedulerError } from '../errors.ts';
  */
 export type SchedulerState = 'idle' | 'running' | 'stopping' | 'stopped';
 
-/** The scheduler's state machine, plus the signal that cancels runs on stop. */
+/** The scheduler's state machine. */
 export class Lifecycle {
     #state: SchedulerState = 'idle';
-    readonly #cancelRuns = new AbortController();
 
     get state(): SchedulerState {
         return this.#state;
@@ -19,11 +18,6 @@ export class Lifecycle {
 
     get running(): boolean {
         return this.#state === 'running';
-    }
-
-    /** Aborted when stop() gives up waiting; every in-progress run listens to it. */
-    get cancelSignal(): AbortSignal {
-        return this.#cancelRuns.signal;
     }
 
     toRunning(): void {
@@ -45,10 +39,6 @@ export class Lifecycle {
         }
         this.#state = 'stopping';
         return true;
-    }
-
-    cancelRuns(): void {
-        this.#cancelRuns.abort();
     }
 
     toStopped(): void {

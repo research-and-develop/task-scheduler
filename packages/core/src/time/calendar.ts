@@ -63,3 +63,8 @@ export function secondsOfDay(wall: WallClock): number {
 export function nextWholeSecond(ms: number): number {
     return Math.floor(ms / 1000) * 1000 + 1000;
 }
+
+/** Number of days in a calendar date's month (28-31). */
+export function daysInMonth(date: Pick<CalendarDate, 'year' | 'month'>): number {
+    return new Date(Date.UTC(date.year, date.month + 1, 0)).getUTCDate();
+}

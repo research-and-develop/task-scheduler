@@ -4,6 +4,33 @@
 
 First release of the TypeScript rewrite.
 
+### Added in Phase 2 (control and reliability)
+
+**Schedules:**
+- `daysOfMonth` and `months` fields (month names work). All fields must match, including both day fields.
+- Cron strings: `{ cron: '0 9 * * Mon-Fri' }`, 5 or 6 fields, names, and `@hourly` … `@yearly`. A string that restricts both day fields is rejected.
+- Dates that never exist (`{ daysOfMonth: 31, months: 'Feb' }`) are rejected when the task is added.
+- `nextRuns(schedule, count)` and `describeSchedule(schedule)`.
+
+**Tasks:**
+- `retry: { attempts, delay, backoff, maxDelay, jitter }`. Each attempt is recorded (`RunRecord.attempt`, `ctx.run.attempt`), `run:retrying` is emitted, and children run after the final success.
+- `overlap: 'skip' | 'queue' | 'allow'`.
+- Fan-in: `after: ['a', 'b']` runs once all parents have succeeded. `ctx.input` is then `{ a, b }`.
+
+**Scheduler:**
+- `maxConcurrent` option. Runs over the limit wait with status `queued`.
+- `trigger()`, `pause()`/`resume()`, `pauseGroup()`/`resumeGroup()`, `remove()`, `cancel(runId)`.
+- New statuses `queued`, `running`, `retrying` and `paused`.
+- Events `task:paused`, `task:resumed`, `task:removed`, `run:retrying`.
+- Error codes `UNKNOWN_TASK` and `HAS_DEPENDENTS`.
+
+### Changed in Phase 2
+
+- Cron, window and one-off schedules plan their next run when the current one comes due, not when it finishes. A slow run no longer shifts them, and a tick during a run follows `overlap`; the default `skip` emits `run:skipped`.
+- `RunRecord.parentRunId` is now `parentRunIds` (a list).
+- `run:skipped` carries `trigger` and `parentRunIds?`, and its `reason` can also be `queue-full` or `paused`.
+- `TaskTrigger` for dependent tasks is `{ kind: 'after', parents, fanIn }`.
+
 ### Added
 
 **Scheduler:**

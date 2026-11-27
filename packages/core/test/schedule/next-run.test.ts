@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matches } from '../../src/schedule/matches.ts';
-import { nextRun, nextRunAt } from '../../src/schedule/next-run.ts';
+import { MAX_PREVIEW_RUNS, nextRun, nextRunAt, nextRuns } from '../../src/schedule/next-run.ts';
 import { parseSchedule } from '../../src/schedule/parse.ts';
 import { local, wall } from '../helpers/local.ts';
 
@@ -55,6 +55,37 @@ describe('nextRun (public preview)', () => {
     });
 });
 
+describe('nextRuns (public preview)', () => {
+    const after = new Date(local(2023, 11, 20, 10));
+
+    it('lists the next runs in order', () => {
+        expect(nextRuns({ hours: '9,17', days: 'weekdays' }, 4, { after }).map(wall)).toEqual([
+            '2023-11-20 17:00:00',
+            '2023-11-21 09:00:00',
+            '2023-11-21 17:00:00',
+            '2023-11-22 09:00:00'
+        ]);
+        expect(nextRuns({ every: '90m' }, 2, { after }).map(wall)).toEqual(['2023-11-20 11:30:00', '2023-11-20 13:00:00']);
+    });
+
+    it('gives windows one run per window', () => {
+        expect(nextRuns({ between: '12:00-13:00' }, 3, { after, random: () => 0.999999 }).map(wall)).toEqual([
+            '2023-11-20 13:00:00',
+            '2023-11-21 13:00:00',
+            '2023-11-22 13:00:00'
+        ]);
+    });
+
+    it('stops early when the schedule ends', () => {
+        expect(nextRuns({ at: new Date(local(2023, 11, 21)) }, 5, { after })).toHaveLength(1);
+        expect(nextRuns({ at: new Date(0) }, 5, { after })).toEqual([]);
+    });
+
+    it.each([0, -1, 1.5, MAX_PREVIEW_RUNS + 1, NaN])('rejects a count of %d', count => {
+        expect(() => nextRuns({ every: '1m' }, count)).toThrow(RangeError);
+    });
+});
+
 describe('matches', () => {
     it('checks each schedule kind', () => {
         const nine = local(2023, 11, 20, 9);
@@ -66,5 +97,9 @@ describe('matches', () => {
         expect(matches(parseSchedule({ between: '10:00-11:00' }), nine)).toBe(false);
         expect(matches(parseSchedule({ at: nine }), nine)).toBe(true);
         expect(matches(parseSchedule({ every: 5 }), 12_345)).toBe(true);
+        expect(matches(parseSchedule({ daysOfMonth: 20 }), local(2023, 11, 20))).toBe(true);
+        expect(matches(parseSchedule({ daysOfMonth: 21 }), local(2023, 11, 20))).toBe(false);
+        expect(matches(parseSchedule({ months: 'Nov', days: 'Mon' }), local(2023, 11, 20))).toBe(true);
+        expect(matches(parseSchedule({ months: 'Dec', days: 'Mon' }), local(2023, 11, 20))).toBe(false);
     });
 });

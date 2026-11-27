@@ -50,14 +50,20 @@ process.on('SIGTERM', () => scheduler.stop());
 | `{ hours: '9,17', days: 'weekdays' }` | At 09:00 and 17:00, Monday to Friday. |
 | `{ minutes: '*/15' }` | Every quarter hour, at second 0. |
 | `{ days: 'Sun', hours: 23, minutes: 59, seconds: 59 }` | Once a week. |
+| `{ daysOfMonth: 1, hours: 6 }` | 06:00 on the 1st of every month. |
+| `{ daysOfMonth: '1-7', days: 'Mon', hours: 9 }` | 09:00 on the first Monday of every month (all fields must match). |
+| `{ months: 'Jan,Jul' }` | Midnight on January 1st and July 1st. |
+| `{ cron: '0 9 * * Mon-Fri' }` | A cron expression: 5 fields, or 6 with seconds first. Macros like `@daily` work too. |
 | `{ between: '09:00-11:30', days: 'Mon,Wed,Fri' }` | Once per allowed day, at a random second inside the window (both ends inclusive). |
 | `{ at: '2026-12-31T23:00:00Z' }` | Once. Also takes a `Date` or epoch ms. A time already in the past never runs. |
 
-**Cron-like fields** (`seconds`, `minutes`, `hours`) take a number, an array of numbers, or a string. A string can use `*`, lists (`0,30`), ranges (`9-17`) and steps (`*/15`, `10-50/10`).
+**Cron-like fields** (`seconds`, `minutes`, `hours`, `daysOfMonth` 1-31, `months` 1-12) take a number, an array of numbers, or a string. A string can use `*`, lists (`0,30`), ranges (`9-17`) and steps (`*/15`, `10-50/10`). `months` also takes names (`'Jan-Mar'`, `'july'`).
 
 **Default rule for missing fields:**
-- Fields *finer* than the finest one you give default to 0, so `{ hours: 9 }` is 09:00:00, not "every second during 9 o'clock".
+- Fields *finer* than the finest one you give default to their minimum, so `{ hours: 9 }` is 09:00:00, not "every second during 9 o'clock", and `{ months: 'Jan' }` is January 1st at midnight.
 - Fields *coarser* than the finest one you give default to every value.
+- **Every field must match**, both day fields included. Classic cron runs when *either* day field matches, so a cron string that restricts both is rejected; write it in the object form.
+- A date that never exists (`{ daysOfMonth: 31, months: 'Feb' }`) is rejected when the task is added.
 
 **`days`** takes:
 - comma-separated full names (`Monday`), 3-letter names (`Mon`) or 2-letter names (`Mo`), in any case;
@@ -70,9 +76,13 @@ Invalid values throw a `ScheduleError` from `add()`, with a `path` such as `sche
 **Previewing a schedule:**
 
 ```ts
-import { nextRun } from '@research-and-develop/task-scheduler';
-nextRun({ hours: 9, days: 'weekdays' }); // → Date of the next weekday 09:00
+import { describeSchedule, nextRun, nextRuns } from '@research-and-develop/task-scheduler';
+nextRun({ hours: 9, days: 'weekdays' });          // → Date of the next weekday 09:00
+nextRuns({ cron: '0 9 1 * *' }, 3);               // → the next three 1st-of-the-month 09:00s
+describeSchedule({ minutes: '*/15', hours: '9-17' }); // → 'every 15 minutes, between 09:00 and 17:59'
 ```
+
+More in [docs/core/schedules.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/schedules.md).
 
 ### Time zones and daylight saving
 
@@ -86,31 +96,41 @@ Schedules use the process's local time (`TZ`):
 ```ts
 scheduler.add({
     name: 'report',          // unique, 1-80 chars of letters, digits, _ . : -
-    schedule: { hours: 7 },  // or `after: 'other-task'`; one of the two is required
+    schedule: { hours: 7 },  // or `after: 'other'` / `after: ['a', 'b']`; one of the two is required
     runOnStart: true,        // also run once when the scheduler starts (schedule tasks only)
     args: { to: 'ops' },     // → ctx.args
-    group: 'reports',        // free-form label
+    group: 'reports',        // free-form label; pauseGroup()/resumeGroup() use it
     timeout: '2m',           // fail as 'timeout' and abort ctx.signal after this long
+    retry: { attempts: 3, delay: '30s' }, // try again after a failure or timeout
+    overlap: 'skip',         // when due while still busy: 'skip' (default), 'queue' or 'allow'
     action: async ctx => { /* ... */ }
 });
 ```
 
 **The action receives `ctx`:**
 - `ctx.args`: the task's `args`.
-- `ctx.input`: the parent's result, for tasks with `after`.
+- `ctx.input`: the parent's result, for tasks with `after`. With `after: ['a', 'b']`, a record `{ a, b }` of their results.
 - `ctx.signal`: an `AbortSignal`, aborted on timeout or stop. Pass it to `fetch`, timers and similar.
-- `ctx.run`: `{ id, trigger, scheduledFor, startedAt }`. `trigger` is `'schedule'`, `'startup'` or `'dependency'`.
+- `ctx.run`: `{ id, trigger, attempt, scheduledFor, startedAt }`. `trigger` is `'schedule'`, `'startup'`, `'dependency'` or `'manual'`; `attempt` counts retries from 1.
 - `ctx.chain`: the parent runs that led here, nearest first, each with its `result`.
 - `ctx.log(message | { level, message, meta })`: structured logging, awaited by the logger.
 
 **How a run ends:**
 - Returning a value means success.
 - Throwing, or returning an `Error`, means failure. The run's `exitCode` comes from the error's `exitCode` if it has one, otherwise 1. `TaskFailure` lets you set it explicitly.
-- A failed parent doesn't trigger its children.
+- With `retry`, a failure or timeout is tried again after `delay`, doubling each time (`backoff: 'fixed'` keeps it the same) up to `maxDelay` (default `'1h'`), for at most `attempts` tries in total. Each attempt is its own run record. Cancelled runs are not retried.
+- Children run after the final attempt, and only if it succeeded.
 
-**Overlapping runs:**
-- A scheduled task plans its next run only after the current one finishes, so it never overlaps itself.
-- A dependent task whose previous run is still going is skipped, and `run:skipped` is emitted.
+**Several parents (`after: ['a', 'b']`):** the task runs once every parent has succeeded since its last run. A parent's failure drops that parent's pending success.
+
+**Overlapping runs:** a run that comes due while the task is still busy (running, waiting to retry, or waiting for a slot) follows `overlap`:
+- `skip` (default) drops it and emits `run:skipped`.
+- `queue` runs it afterwards (up to 100 waiting).
+- `allow` runs it alongside.
+
+Cron, window and one-off schedules keep ticking on time while a run is in progress. `every` counts from the end of the previous run.
+
+More in [docs/core/retries-and-overlap.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/retries-and-overlap.md).
 
 ## Scheduler
 
@@ -119,6 +139,7 @@ const scheduler = createScheduler({
     logger,             // default consoleLogger() (info and above); silentLogger to mute
     store,              // run history; default in-memory, historyLimit runs per task (default 100)
     gracePeriod: '30s', // how long stop() waits for running tasks before cancelling them
+    maxConcurrent: 4,   // at most this many runs at once across all tasks; the rest wait (default: no limit)
     clock, random, createId // injectable for tests
 });
 ```
@@ -127,15 +148,21 @@ const scheduler = createScheduler({
 - `add(task)`: chainable. Throws on invalid input or a duplicate name.
 - `start()`: checks that every `after` names an existing task and that there are no loops, then starts.
 - `stop({ gracePeriod })`: stops planning, waits for running tasks, then cancels the rest (`outcome: 'cancelled'`). Also available as `await using scheduler = ...`.
-- `get(name)` and `list()`: snapshots with `status`, `runCount`, `nextRunAt` and `lastRun`.
+- `get(name)` and `list()`: snapshots with `status` (`idle`, `queued`, `running`, `retrying`, `paused`, `done`, `disabled`), `runCount`, `nextRunAt` and `lastRun`.
 - `history({ task, outcome, limit })`: finished runs, newest first.
 - `on(event, listener)`: returns an unsubscribe function.
+
+**Runtime control** ([docs/core/runtime-control.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/runtime-control.md)):
+- `trigger(name)`: run now. Resolves with the final record, or `null` if skipped.
+- `pause(name)` / `resume(name)`, and `pauseGroup(group)` / `resumeGroup(group)`: stop and restart automatic runs. Missed runs are not made up.
+- `remove(name)`: refused while other tasks run after it.
+- `cancel(runId)`: abort a run in progress.
 
 **Events:**
 - `scheduler:started`, `scheduler:stopping`, `scheduler:stopped`
 - `scheduler:error`: problems outside a run, such as a logger, store or listener that failed.
-- `task:added`, `task:scheduled`
-- `run:started`, `run:finished`, `run:skipped`, `run:log`
+- `task:added`, `task:scheduled`, `task:paused`, `task:resumed`, `task:removed`
+- `run:started`, `run:finished`, `run:retrying`, `run:skipped` (with a `reason`), `run:log`
 
 Run records are JSON-safe.
 

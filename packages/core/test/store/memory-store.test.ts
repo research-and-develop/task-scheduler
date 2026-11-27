@@ -7,6 +7,7 @@ const run = (task: string, outcome: RunRecord['outcome'] = 'success'): RunRecord
     id: `r${++n}`,
     task,
     trigger: 'schedule',
+    attempt: 1,
     scheduledFor: '2026-01-01T00:00:00.000Z',
     startedAt: '2026-01-01T00:00:00.000Z',
     finishedAt: '2026-01-01T00:00:00.000Z', // identical times: order must come from insertion

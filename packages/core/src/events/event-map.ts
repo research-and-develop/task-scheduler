@@ -1,5 +1,5 @@
 import type { LogEntry } from '../log/logger.ts';
-import type { RunRecord } from '../run/types.ts';
+import type { RunRecord, RunTrigger } from '../run/types.ts';
 import type { TaskSnapshot } from '../task/types.ts';
 
 /** Every event a scheduler emits, with its listener arguments. */
@@ -13,15 +13,37 @@ export interface SchedulerEventMap {
      */
     'scheduler:error': [error: Error];
     'task:added': [task: TaskSnapshot];
+    'task:paused': [event: { readonly task: string }];
+    'task:resumed': [event: { readonly task: string }];
+    /** The task is gone from `list()`. A run still in progress finishes and is recorded. */
+    'task:removed': [event: { readonly task: string }];
     /** A task's next run was planned. */
     'task:scheduled': [event: { readonly task: string; readonly at: Date }];
     'run:started': [run: RunRecord];
     /** A run ended; check `run.outcome`. */
     'run:finished': [run: RunRecord];
+    /** A run failed or timed out and will be tried again at `at` as attempt number `attempt`. */
+    'run:retrying': [event: { readonly task: string; readonly runId: string; readonly attempt: number; readonly at: Date }];
     /** A run that would have started didn't. */
-    'run:skipped': [event: { readonly task: string; readonly reason: 'overlap' | 'parent-failed'; readonly parentRunId: string }];
+    'run:skipped': [event: RunSkippedEvent];
     /** An action called `ctx.log()`. */
     'run:log': [event: { readonly task: string; readonly runId: string; readonly entry: LogEntry }];
 }
 
 export type SchedulerEvent = keyof SchedulerEventMap;
+
+/**
+ * - `overlap`: the task was still busy and its `overlap` is `'skip'`.
+ * - `queue-full`: `overlap: 'queue'` and 100 runs were already waiting.
+ * - `paused`: the task is paused (or was paused while this run waited).
+ * - `parent-failed`: a parent run in `after` didn't succeed.
+ */
+export type SkipReason = 'overlap' | 'queue-full' | 'paused' | 'parent-failed';
+
+export interface RunSkippedEvent {
+    readonly task: string;
+    readonly reason: SkipReason;
+    readonly trigger: RunTrigger;
+    /** The parent runs involved, for dependency runs. */
+    readonly parentRunIds?: readonly string[];
+}

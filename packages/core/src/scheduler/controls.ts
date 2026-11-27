@@ -1,0 +1,135 @@
+import { ErrorCode, TaskSchedulerError } from '../errors.ts';
+import type { RunRecord } from '../run/types.ts';
+import type { SchedulerContext } from './context.ts';
+import type { Dispatcher } from './dispatcher.ts';
+import type { Lifecycle } from './lifecycle.ts';
+import type { Planner } from './planner.ts';
+import type { TaskRuntime } from './runtime.ts';
+
+/** Runtime control of tasks. Part of the `Scheduler` interface. */
+export interface SchedulerControls {
+    /**
+     * Runs a task now (`trigger: 'manual'`), even if it is paused, subject to its `overlap` rule.
+     * Resolves with the final attempt's record once the run (and any retries) ends, or `null` if
+     * the run was skipped or dropped by `stop()`. Never rejects for a failed run; check `outcome`.
+     * Rejects with UNKNOWN_TASK, or INVALID_STATE if the scheduler isn't running or the task is disabled.
+     */
+    trigger(name: string): Promise<RunRecord | null>;
+    /**
+     * Stops a task's automatic runs (schedule, startup, dependency) until `resume()`.
+     * A run in progress finishes; queued runs and a pending retry are dropped. Throws UNKNOWN_TASK.
+     */
+    pause(name: string): void;
+    /** Plans the task's next run from now on. Runs missed while paused are not made up. Throws UNKNOWN_TASK. */
+    resume(name: string): void;
+    /** Pauses every task in a group. Returns the names of the tasks that were paused by this call. */
+    pauseGroup(group: string): string[];
+    /** Resumes every task in a group. Returns the names of the tasks that were resumed by this call. */
+    resumeGroup(group: string): string[];
+    /**
+     * Removes a task. A run in progress finishes and is recorded; its history stays in the store.
+     * Throws UNKNOWN_TASK, or HAS_DEPENDENTS while other tasks run `after` it.
+     */
+    remove(name: string): void;
+    /** Aborts one run in progress; it ends as `cancelled` and isn't retried. False if no such run is in progress. */
+    cancel(runId: string): boolean;
+}
+
+export interface ControlDeps {
+    readonly ctx: SchedulerContext;
+    readonly lifecycle: Lifecycle;
+    readonly planner: Planner;
+    readonly dispatcher: Dispatcher;
+}
+
+export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlDeps): SchedulerControls {
+    const { registry, events } = ctx;
+
+    const pause = (runtime: TaskRuntime): boolean => {
+        if (runtime.paused) return false;
+        runtime.paused = true;
+        planner.disarm(runtime);
+        dispatcher.dropPending(runtime, 'paused');
+        events.emit('task:paused', { task: runtime.task.name });
+        ctx.log('info', 'paused', runtime.task.name);
+        return true;
+    };
+
+    const resume = (runtime: TaskRuntime): boolean => {
+        if (!runtime.paused) return false;
+        runtime.paused = false;
+        planner.arm(runtime);
+        events.emit('task:resumed', { task: runtime.task.name });
+        ctx.log('info', 'resumed', runtime.task.name);
+        return true;
+    };
+
+    const inGroup = (group: string) => registry.all().filter(runtime => runtime.task.group === group);
+
+    return {
+        async trigger(name) {
+            if (!lifecycle.running) {
+                throw new TaskSchedulerError(
+                    ErrorCode.INVALID_STATE,
+                    lifecycle.state === 'idle'
+                        ? 'call start() before triggering tasks'
+                        : `can't trigger tasks on a ${lifecycle.state} scheduler`,
+                    { task: name }
+                );
+            }
+            const runtime = registry.require(name);
+            if (runtime.disabled) {
+                throw new TaskSchedulerError(ErrorCode.INVALID_STATE, `task "${name}" is disabled; see scheduler:error`, {
+                    task: name
+                });
+            }
+            return new Promise<RunRecord | null>(settled => {
+                dispatcher.submit(runtime, {
+                    trigger: 'manual',
+                    scheduledFor: ctx.options.clock.now(),
+                    parents: [],
+                    attempt: 1,
+                    settled
+                });
+            });
+        },
+
+        pause(name) {
+            pause(registry.require(name));
+        },
+
+        resume(name) {
+            resume(registry.require(name));
+        },
+
+        pauseGroup(group) {
+            return inGroup(group).filter(pause).map(runtime => runtime.task.name);
+        },
+
+        resumeGroup(group) {
+            return inGroup(group).filter(resume).map(runtime => runtime.task.name);
+        },
+
+        remove(name) {
+            const runtime = registry.require(name);
+            const dependents = registry.children(name).map(child => `"${child.task.name}"`);
+            if (dependents.length > 0) {
+                throw new TaskSchedulerError(
+                    ErrorCode.HAS_DEPENDENTS,
+                    `task "${name}" can't be removed while ${dependents.join(', ')} run after it; remove those first`,
+                    { task: name }
+                );
+            }
+            runtime.removed = true;
+            planner.disarm(runtime);
+            dispatcher.dropPending(runtime);
+            registry.remove(name);
+            events.emit('task:removed', { task: name });
+            ctx.log('info', 'removed', name);
+        },
+
+        cancel(runId) {
+            return dispatcher.cancel(runId);
+        }
+    };
+}

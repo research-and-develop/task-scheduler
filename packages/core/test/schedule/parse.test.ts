@@ -5,6 +5,7 @@ import { parseSchedule } from '../../src/schedule/parse.ts';
 import type { ScheduleInput } from '../../src/schedule/types.ts';
 
 const all = (n: number) => Array.from({ length: n }, (_, i) => i);
+const from1 = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
 describe('parseSchedule', () => {
     it('reads one-off times from a Date, ISO string or epoch ms', () => {
@@ -37,6 +38,8 @@ describe('parseSchedule', () => {
                 hours: [9],
                 minutes: [0],
                 seconds: [0],
+                daysOfMonth: from1(31),
+                months: from1(12),
                 daysOfWeek: ALL_DAYS
             });
             expect(parseSchedule({ days: 'Mon' })).toMatchObject({ hours: [0], minutes: [0], seconds: [0] });
@@ -48,9 +51,21 @@ describe('parseSchedule', () => {
                 hours: all(24),
                 minutes: [0, 15, 30, 45],
                 seconds: [0],
+                daysOfMonth: from1(31),
+                months: from1(12),
                 daysOfWeek: ALL_DAYS
             });
             expect(parseSchedule({ seconds: '*' })).toMatchObject({ hours: all(24), minutes: all(60), seconds: all(60) });
+        });
+
+        it('treats day of month and month like the other fields', () => {
+            expect(parseSchedule({ daysOfMonth: 15 })).toMatchObject({ hours: [0], minutes: [0], seconds: [0], daysOfMonth: [15], months: from1(12) });
+            // Only months given: the 1st of the month at midnight
+            expect(parseSchedule({ months: 'Jan' })).toMatchObject({ daysOfMonth: [1], months: [1], hours: [0] });
+            // With days of the week given, every matching day of the month
+            expect(parseSchedule({ months: 'Jan', days: 'Mon' })).toMatchObject({ daysOfMonth: from1(31), daysOfWeek: [1] });
+            expect(parseSchedule({ daysOfMonth: '1-7', days: 'Mon', hours: 9 })).toMatchObject({ daysOfMonth: from1(7), daysOfWeek: [1] });
+            expect(parseSchedule({ daysOfMonth: 29, months: 2 })).toMatchObject({ daysOfMonth: [29], months: [2] });
         });
 
         it('keeps explicit wildcards', () => {
@@ -65,9 +80,11 @@ describe('parseSchedule', () => {
     it('accepts a canonical schedule and validates it again', () => {
         const canonical = parseSchedule({ hours: '9,17', days: 'weekdays' });
         expect(parseSchedule(canonical)).toEqual(canonical);
-        expect(() => parseSchedule({ kind: 'cron', seconds: [0], minutes: [0], hours: [99], daysOfWeek: [1] })).toThrow(
-            /schedule\.hours/
-        );
+        const cron = { kind: 'cron', seconds: [0], minutes: [0], hours: [9], daysOfMonth: [1], months: [1], daysOfWeek: [1] } as const;
+        expect(parseSchedule(cron)).toEqual(cron);
+        expect(() => parseSchedule({ ...cron, hours: [99] })).toThrow(/schedule\.hours/);
+        expect(() => parseSchedule({ ...cron, months: [13] })).toThrow(/schedule\.months/);
+        expect(() => parseSchedule({ ...cron, daysOfMonth: [31], months: [2] })).toThrow(/never occurs/);
         expect(() => parseSchedule({ kind: 'window', startSec: 10, endSec: 5, daysOfWeek: [1] })).toThrow(/endSec/);
         expect(() => parseSchedule({ kind: 'interval', everyMs: 0 })).toThrow(/at least 1 millisecond/);
         expect(() => parseSchedule({ kind: 'mystery' } as never)).toThrow(/unknown schedule kind/);
@@ -93,7 +110,14 @@ describe('parseSchedule', () => {
         [{ at: 'not a date' }, /schedule\.at/],
         [{ hours: 'x' }, /schedule\.hours/],
         [{ minutes: 75 }, /schedule\.minutes/],
-        [{ days: 'Funday', hours: 9 }, /schedule\.days/]
+        [{ days: 'Funday', hours: 9 }, /schedule\.days/],
+        [{ daysOfMonth: 0 }, /schedule\.daysOfMonth/],
+        [{ daysOfMonth: 32 }, /schedule\.daysOfMonth/],
+        [{ months: 'Smarch' }, /unknown month "Smarch"/],
+        [{ months: 13 }, /schedule\.months/],
+        [{ daysOfMonth: '30,31', months: 'Feb' }, /day 30,31 never occurs in month 2/],
+        [{ daysOfMonth: 29, months: 2, days: 'Mon' }, /once every 28 years/],
+        [{ cron: '0 9 * * Mon', hours: 3 }, /cron schedule takes only "cron"/]
     ])('rejects %j', (input, message) => {
         expect(() => parseSchedule(input as ScheduleInput)).toThrow(ScheduleError);
         expect(() => parseSchedule(input as ScheduleInput)).toThrow(message);

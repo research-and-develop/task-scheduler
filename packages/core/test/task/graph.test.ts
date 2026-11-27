@@ -6,7 +6,7 @@ import type { NormalizedTask } from '../../src/task/types.ts';
 
 const action = () => undefined;
 const scheduled = (name: string) => normalizeTask({ name, action, schedule: { every: 1000 } });
-const dependent = (name: string, after: string) => normalizeTask({ name, action, after });
+const dependent = (name: string, after: string | string[]) => normalizeTask({ name, action, after });
 const graph = (...tasks: NormalizedTask[]) => new Map(tasks.map(task => [task.name, task]));
 
 describe('task graph', () => {
@@ -40,5 +40,25 @@ describe('task graph', () => {
     it('checks only the given tasks for unknown parents', () => {
         const tasks = graph(scheduled('a'), dependent('orphan', 'missing'), dependent('b', 'a'));
         expect(() => validateGraph(tasks, [tasks.get('b')!])).not.toThrow();
+    });
+
+    describe('with several parents (fan-in)', () => {
+        it('lists a task as a child of each of its parents', () => {
+            const tasks = [scheduled('a'), scheduled('b'), dependent('c', ['a', 'b'])];
+            expect(childrenOf(tasks, 'a').map(t => t.name)).toEqual(['c']);
+            expect(childrenOf(tasks, 'b').map(t => t.name)).toEqual(['c']);
+        });
+
+        it('accepts a diamond: two paths to the same ancestor are not a cycle', () => {
+            expect(findCycle(graph(scheduled('a'), dependent('b', 'a'), dependent('c', 'a'), dependent('d', ['b', 'c'])))).toBeNull();
+        });
+
+        it('finds a cycle through the second parent', () => {
+            expect(findCycle(graph(scheduled('a'), dependent('b', ['a', 'c']), dependent('c', 'b')))).toEqual(['b', 'c', 'b']);
+        });
+
+        it('names the missing parent', () => {
+            expect(() => validateGraph(graph(scheduled('a'), dependent('c', ['a', 'nope'])))).toThrow(/runs after "nope"/);
+        });
     });
 });

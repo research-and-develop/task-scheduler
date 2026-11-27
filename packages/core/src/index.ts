@@ -2,6 +2,7 @@
 
 export { createScheduler } from './scheduler/create-scheduler.ts';
 export type { Scheduler, StopOptions } from './scheduler/create-scheduler.ts';
+export type { SchedulerControls } from './scheduler/controls.ts';
 export type { SchedulerOptions } from './scheduler/options.ts';
 export type { SchedulerState } from './scheduler/lifecycle.ts';
 
@@ -10,6 +11,7 @@ export type {
     ActionFn,
     DependentTaskDefinition,
     LogInput,
+    OverlapPolicy,
     ScheduledTaskDefinition,
     TaskDefinition,
     TaskSnapshot,
@@ -18,12 +20,23 @@ export type {
 } from './task/types.ts';
 
 export { parseSchedule } from './schedule/parse.ts';
-export { nextRun } from './schedule/next-run.ts';
+export { MAX_PREVIEW_RUNS, nextRun, nextRuns } from './schedule/next-run.ts';
 export type { NextRunOptions } from './schedule/next-run.ts';
-export type { DayName, DayOfWeek, DaysInput, FieldInput, Schedule, ScheduleInput } from './schedule/types.ts';
+export { describeSchedule } from './schedule/describe.ts';
+export type {
+    DayName,
+    DayOfWeek,
+    DaysInput,
+    FieldInput,
+    MonthName,
+    MonthsInput,
+    Schedule,
+    ScheduleInput
+} from './schedule/types.ts';
 
 export type { RunError, RunOutcome, RunQuery, RunRecord, RunSummary, RunTrigger } from './run/types.ts';
-export type { SchedulerEvent, SchedulerEventMap } from './events/event-map.ts';
+export type { RetryInput } from './task/retry.ts';
+export type { RunSkippedEvent, SchedulerEvent, SchedulerEventMap, SkipReason } from './events/event-map.ts';
 
 export { parseDuration } from './time/duration.ts';
 export type { DurationInput } from './time/duration.ts';

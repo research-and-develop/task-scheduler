@@ -15,6 +15,16 @@ export type DaysInput = string | readonly (DayName | string | number)[];
 /** A cron-like field: a number, a list of numbers, or a string with `*`, lists, ranges and steps (`'0,30'`, `'9-17'`, `'*\/15'`). */
 export type FieldInput = number | string | readonly number[];
 
+export type MonthName =
+    | 'January' | 'February' | 'March' | 'April' | 'May' | 'June'
+    | 'July' | 'August' | 'September' | 'October' | 'November' | 'December';
+
+/**
+ * Months, 1 = January. Like a `FieldInput`, but names work too: full or 3-letter, any case,
+ * in lists and ranges (`'Jan-Mar'`, `'jan,jul'`, `['March', 9]`).
+ */
+export type MonthsInput = number | string | readonly (MonthName | string | number)[];
+
 /** Canonical, validated schedule. Produced by `parseSchedule`; every other form is converted to this. */
 export type Schedule =
     | {
@@ -28,11 +38,18 @@ export type Schedule =
           readonly everyMs: number;
       }
     | {
-          /** Runs at every local wall-clock time whose fields all match. Lists are sorted and unique. */
+          /**
+           * Runs at every local wall-clock time whose fields all match (including both day fields,
+           * unlike classic cron). Lists are sorted and unique.
+           */
           readonly kind: 'cron';
           readonly seconds: readonly number[];
           readonly minutes: readonly number[];
           readonly hours: readonly number[];
+          /** 1-31. */
+          readonly daysOfMonth: readonly number[];
+          /** 1-12, 1 = January. */
+          readonly months: readonly number[];
           readonly daysOfWeek: readonly DayOfWeek[];
       }
     | {
@@ -51,15 +68,24 @@ export type ScheduleInput =
     /** Fixed delay between runs, e.g. `{ every: '5m' }`. */
     | { readonly every: DurationInput }
     /**
-     * Cron-like. Fields finer than the finest one given default to 0, coarser ones to every value:
-     * `{ hours: 9 }` is 09:00:00 daily, `{ minutes: '*\/15' }` is every quarter hour at second 0.
+     * Cron-like. Fields finer than the finest one given default to their minimum, coarser ones to every value:
+     * `{ hours: 9 }` is 09:00:00 daily, `{ minutes: '*\/15' }` is every quarter hour at second 0,
+     * `{ months: 'Jan' }` is January 1st at midnight. Every given field must match, so
+     * `{ days: 'Mon', daysOfMonth: '1-7' }` is the first Monday of each month.
      */
     | {
+          readonly months?: MonthsInput;
+          readonly daysOfMonth?: FieldInput;
           readonly days?: DaysInput;
           readonly hours?: FieldInput;
           readonly minutes?: FieldInput;
           readonly seconds?: FieldInput;
       }
+    /**
+     * A cron expression: 5 fields (minute hour day-of-month month day-of-week) or 6 with seconds first,
+     * or a macro (`@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`). Names work for months and days.
+     */
+    | { readonly cron: string }
     /** A random time inside a daily window, e.g. `{ between: '09:00-11:30', days: 'weekdays' }`. */
     | { readonly between: string; readonly days?: DaysInput };
 

@@ -70,4 +70,33 @@ describe('nextCron', () => {
     it('weekdays skip the weekend', () => {
         expect(next({ days: 'weekdays', hours: 8 }, local(2023, 11, 24, 9))).toBe('2023-11-27 08:00:00'); // Fri → Mon
     });
+
+    describe('day of month and month', () => {
+        it('runs on a day of the month, rolling over month ends', () => {
+            expect(next({ daysOfMonth: 1 }, NOW)).toBe('2023-12-01 00:00:00');
+            expect(next({ daysOfMonth: 31 }, local(2023, 11, 20))).toBe('2023-12-31 00:00:00');
+            // April has no 31st: the next one is in May
+            expect(next({ daysOfMonth: 31 }, local(2024, 4, 1))).toBe('2024-05-31 00:00:00');
+        });
+
+        it('finds February 29 in the next leap year', () => {
+            expect(next({ daysOfMonth: 29, months: 'Feb' }, local(2024, 3, 1))).toBe('2028-02-29 00:00:00');
+        });
+
+        it('skips whole months that do not match, across the year end', () => {
+            expect(next({ months: 'Jan' }, NOW)).toBe('2024-01-01 00:00:00');
+            expect(next({ months: 'Mar,Sep', daysOfMonth: 15, hours: 12 }, NOW)).toBe('2024-03-15 12:00:00');
+            expect(next({ months: 'Nov', daysOfMonth: 20, hours: 11 }, NOW)).toBe('2023-11-20 11:00:00');
+        });
+
+        it('requires both day fields to match: the first Monday of the month', () => {
+            const firstMonday = { daysOfMonth: '1-7', days: 'Mon', hours: 9 } as const;
+            expect(next(firstMonday, NOW)).toBe('2023-12-04 09:00:00');
+            expect(next(firstMonday, local(2023, 12, 4, 9))).toBe('2024-01-01 09:00:00');
+        });
+
+        it('runs at most once a year on Friday the 13th in some years, and still finds it', () => {
+            expect(next({ daysOfMonth: 13, days: 'Fri' }, NOW)).toBe('2024-09-13 00:00:00');
+        });
+    });
 });

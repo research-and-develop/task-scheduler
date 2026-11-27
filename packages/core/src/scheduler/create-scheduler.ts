@@ -4,21 +4,22 @@ import { inProcessExecutor } from '../execute/in-process.ts';
 import type { RunQuery, RunRecord } from '../run/types.ts';
 import { validateGraph } from '../task/graph.ts';
 import { normalizeTask } from '../task/normalize.ts';
-import { snapshot, type TaskRuntime } from '../task/registry.ts';
 import type { TaskDefinition, TaskSnapshot } from '../task/types.ts';
 import { parseDuration, type DurationInput } from '../time/duration.ts';
 import { createContext } from './context.ts';
+import { createControls, type SchedulerControls } from './controls.ts';
 import { Dispatcher } from './dispatcher.ts';
 import { Lifecycle, type SchedulerState } from './lifecycle.ts';
 import { resolveOptions, type SchedulerOptions } from './options.ts';
 import { Planner } from './planner.ts';
+import { snapshot, type TaskRuntime } from './runtime.ts';
 
 export interface StopOptions {
     /** How long to wait for running tasks before cancelling them. Default: the scheduler's `gracePeriod`. */
     gracePeriod?: DurationInput;
 }
 
-export interface Scheduler extends AsyncDisposable {
+export interface Scheduler extends SchedulerControls, AsyncDisposable {
     /** Current lifecycle state. */
     readonly state: SchedulerState;
     /**
@@ -53,19 +54,26 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
     const lifecycle = new Lifecycle();
     const ctx = createContext(resolved, () => lifecycle.running);
     const { registry, events } = ctx;
-    const planner = new Planner(ctx, (runtime, at) => dispatcher.dispatch(runtime, 'schedule', at));
-    const dispatcher = new Dispatcher(ctx, planner, inProcessExecutor, lifecycle.cancelSignal);
+    const planner = new Planner(ctx, (runtime, at) =>
+        dispatcher.submit(runtime, { trigger: 'schedule', scheduledFor: at, parents: [], attempt: 1 })
+    );
+    const dispatcher = new Dispatcher(ctx, planner, inProcessExecutor, resolved.maxConcurrent);
+    const controls = createControls({ ctx, lifecycle, planner, dispatcher });
     let stopping: Promise<void> | undefined;
 
-    /** Starts a scheduled task's life: run it now (runOnStart) or plan its first run. */
+    /**
+     * Starts a scheduled task's life: run it now (runOnStart) and plan its next run. An `every`
+     * schedule that runs on start is planned when that run finishes instead.
+     */
     const activate = (runtime: TaskRuntime) => {
         const { trigger } = runtime.task;
-        if (trigger.kind !== 'schedule') {
+        if (trigger.kind !== 'schedule' || runtime.paused) {
             return;
         }
         if (trigger.runOnStart) {
-            dispatcher.dispatch(runtime, 'startup', resolved.clock.now());
-        } else {
+            dispatcher.submit(runtime, { trigger: 'startup', scheduledFor: resolved.clock.now(), parents: [], attempt: 1 });
+        }
+        if (!(trigger.runOnStart && trigger.schedule.kind === 'interval')) {
             planner.arm(runtime);
         }
     };
@@ -85,6 +93,9 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
         stopping = (async () => {
             events.emit('scheduler:stopping');
             planner.disarmAll();
+            for (const runtime of registry.all()) {
+                dispatcher.dropPending(runtime);
+            }
             if (!wasIdle && dispatcher.active > 0) {
                 ctx.log('info', `waiting up to ${graceMs} ms for ${dispatcher.active} running task(s)`);
                 let graceTimer: { cancel(): void } | undefined;
@@ -95,7 +106,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
                 graceTimer?.cancel();
                 if (dispatcher.active > 0) {
                     ctx.log('warn', `cancelling ${dispatcher.active} task(s) still running after the grace period`);
-                    lifecycle.cancelRuns();
+                    dispatcher.cancelAll();
                     await dispatcher.drain();
                 }
             }
@@ -145,6 +156,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
         },
 
         stop,
+        ...controls,
 
         get(name) {
             const runtime = registry.get(name);

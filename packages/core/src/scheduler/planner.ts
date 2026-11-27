@@ -1,12 +1,13 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import { nextRunAt } from '../schedule/next-run.ts';
 import type { ScheduleCursor } from '../schedule/types.ts';
-import type { TaskRuntime } from '../task/registry.ts';
+import type { Timer } from '../time/clock.ts';
 import type { SchedulerContext } from './context.ts';
+import type { TaskRuntime } from './runtime.ts';
 
 /**
  * Decides when each scheduled task runs next and arms its timer.
- * The only place that calls `nextRunAt` or sets run timers.
+ * The only place that calls `nextRunAt` or sets run timers (schedule and retry timers).
  */
 export class Planner {
     readonly #ctx: SchedulerContext;
@@ -18,17 +19,28 @@ export class Planner {
     }
 
     /**
-     * Plans the next run of a scheduled task (no-op for dependent tasks, disabled tasks,
+     * Plans the next run of a scheduled task (no-op for dependent, disabled, paused or removed tasks,
      * or when the scheduler isn't running).
      *
      * The search starts from max(now, previous scheduledFor), so the cursor only moves forward:
      * a timer that woke early can't produce the same run twice.
+     *
+     * When the timer fires, `every` schedules wait for the run to finish before being planned
+     * again (they count from the end of a run); all other kinds are planned again right away,
+     * so a slow run doesn't shift them and a tick during a run meets the task's `overlap` rule.
      */
     arm(runtime: TaskRuntime): void {
         const { task } = runtime;
-        if (task.trigger.kind !== 'schedule' || runtime.status === 'disabled' || !this.#ctx.isRunning()) {
+        if (
+            task.trigger.kind !== 'schedule' ||
+            runtime.disabled ||
+            runtime.paused ||
+            runtime.removed ||
+            !this.#ctx.isRunning()
+        ) {
             return;
         }
+        const { schedule } = task.trigger;
         this.disarm(runtime);
 
         const { clock, random } = this.#ctx.options;
@@ -38,23 +50,28 @@ export class Planner {
 
         let next: number | null;
         try {
-            next = nextRunAt(task.trigger.schedule, cursor, { random });
+            next = nextRunAt(schedule, cursor, { random });
         } catch (error) {
             this.disable(runtime, error);
             return;
         }
         if (next === null) {
-            runtime.status = 'done';
+            runtime.done = true;
             this.#ctx.log('info', 'no more runs scheduled', task.name);
             return;
         }
 
         const at = next;
+        runtime.done = false;
         runtime.nextRunAt = at;
         runtime.timer = clock.setTimer(at, () => {
             runtime.timer = undefined;
             runtime.nextRunAt = undefined;
+            runtime.lastScheduledFor = at;
             this.#onDue(runtime, at);
+            if (schedule.kind !== 'interval') {
+                this.arm(runtime);
+            }
         });
         this.#ctx.events.emit('task:scheduled', { task: task.name, at: new Date(at) });
         this.#ctx.log('debug', `next run at ${new Date(at).toISOString()}`, task.name);
@@ -66,6 +83,11 @@ export class Planner {
         runtime.nextRunAt = undefined;
     }
 
+    /** Arms the timer for a retry. Kept here so this stays the only module that arms run timers. */
+    setRetryTimer(at: number, onDue: () => void): Timer {
+        return this.#ctx.options.clock.setTimer(at, onDue);
+    }
+
     disarmAll(): void {
         for (const runtime of this.#ctx.registry.all()) {
             this.disarm(runtime);
@@ -75,7 +97,7 @@ export class Planner {
     /** Switches a task off and reports why. It stays visible in `list()` with status `disabled`. */
     disable(runtime: TaskRuntime, cause: unknown): void {
         this.disarm(runtime);
-        runtime.status = 'disabled';
+        runtime.disabled = true;
         const name = runtime.task.name;
         const error =
             cause instanceof TaskSchedulerError && cause.task === name

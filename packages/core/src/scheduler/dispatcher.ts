@@ -1,160 +1,213 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
+import type { SkipReason } from '../events/event-map.ts';
 import type { Executor } from '../execute/executor.ts';
-import type { ChainLink } from '../run/chain.ts';
 import { runTask, type FinishedRun } from '../run/run-task.ts';
-import type { RunTrigger } from '../run/types.ts';
-import type { TaskRuntime } from '../task/registry.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Planner } from './planner.ts';
+import { isBusy, type PendingRun, type TaskRuntime } from './runtime.ts';
+import { abandonRetries, settleRun, type SettleDeps } from './settle.ts';
+import { Slots } from './slots.ts';
 
 /** More starts than this within one second means something is looping; the task gets disabled. */
 export const RUNAWAY_STARTS_PER_SECOND = 1000;
+/** `overlap: 'queue'` keeps at most this many runs waiting per task; later ones are skipped (`queue-full`). */
+export const MAX_QUEUED_RUNS = 100;
+
+const SKIP_REASONS: Readonly<Record<SkipReason, string>> = {
+    overlap: 'the previous run is still in progress',
+    'queue-full': `${MAX_QUEUED_RUNS} runs are already queued`,
+    paused: 'the task is paused',
+    'parent-failed': 'a parent run did not succeed'
+};
+
+interface Waiter {
+    readonly runtime: TaskRuntime;
+    readonly run: PendingRun;
+    start(): void;
+}
 
 /**
- * Starts runs and handles what happens after them: bookkeeping, history, re-planning,
- * and triggering dependent tasks. Runs are started, never awaited recursively, so a chain
- * of dependent tasks can't build up a call stack or re-enter itself.
+ * Turns requests for runs into attempts: applies pause and overlap rules and the concurrency limit,
+ * starts attempts, and hands finished ones to `settleRun`. Runs are started, never awaited
+ * recursively, so a chain of dependent tasks can't build up a call stack or re-enter itself.
  */
 export class Dispatcher {
     readonly #ctx: SchedulerContext;
     readonly #planner: Planner;
     readonly #executor: Executor;
-    readonly #stopSignal: AbortSignal;
+    readonly #slots: Slots<Waiter>;
+    readonly #settle: SettleDeps;
     readonly #inFlight = new Set<Promise<void>>();
+    readonly #controllers = new Map<string, { readonly controller: AbortController; readonly task: string }>();
 
-    constructor(ctx: SchedulerContext, planner: Planner, executor: Executor, stopSignal: AbortSignal) {
+    constructor(ctx: SchedulerContext, planner: Planner, executor: Executor, maxConcurrent: number) {
         this.#ctx = ctx;
         this.#planner = planner;
         this.#executor = executor;
-        this.#stopSignal = stopSignal;
+        this.#slots = new Slots(maxConcurrent);
+        this.#settle = {
+            ctx,
+            planner,
+            submit: (runtime, run) => this.submit(runtime, run),
+            start: (runtime, run) => this.#start(runtime, run),
+            skip: (runtime, run, reason) => this.#skip(runtime, run, reason)
+        };
     }
 
-    /** Number of runs in progress. */
+    /** Number of attempts in progress. */
     get active(): number {
         return this.#inFlight.size;
     }
 
-    /** Starts a run unless the scheduler is stopping, the task is disabled, or it's already running. */
-    dispatch(runtime: TaskRuntime, trigger: RunTrigger, scheduledFor: number, parent?: ChainLink): void {
-        if (!this.#ctx.isRunning() || runtime.status === 'disabled') {
+    /** Asks for a run. Drops it if the scheduler isn't running, then applies pause and the task's `overlap`. */
+    submit(runtime: TaskRuntime, run: PendingRun): void {
+        if (!this.#ctx.isRunning() || runtime.disabled || runtime.removed) {
+            run.settled?.(null);
             return;
         }
-        if (runtime.status === 'running') {
-            // Only dependency triggers can get here: scheduled tasks re-arm after their run ends.
-            this.#ctx.events.emit('run:skipped', {
-                task: runtime.task.name,
-                reason: 'overlap',
-                parentRunId: parent?.record.id ?? ''
-            });
-            this.#ctx.log('warn', 'skipped: the previous run is still in progress', runtime.task.name);
+        if (runtime.paused && run.trigger !== 'manual') {
+            this.#skip(runtime, run, 'paused');
             return;
         }
-        if (!this.#withinRate(runtime)) {
-            return;
+        if (isBusy(runtime)) {
+            const { overlap } = runtime.task;
+            if (overlap === 'skip') {
+                this.#skip(runtime, run, 'overlap');
+                return;
+            }
+            if (overlap === 'queue') {
+                if (runtime.queue.length >= MAX_QUEUED_RUNS) {
+                    this.#skip(runtime, run, 'queue-full');
+                } else {
+                    runtime.queue.push(run);
+                }
+                return;
+            }
         }
-
-        runtime.status = 'running';
-        const run = this.#run(runtime, trigger, scheduledFor, parent).finally(() => {
-            this.#inFlight.delete(run);
-        });
-        this.#inFlight.add(run);
+        this.#start(runtime, run);
     }
 
-    /** Resolves once no runs are in progress (including runs that finish while waiting). */
+    /** Aborts one attempt in progress. Returns false if there is none with that id. */
+    cancel(runId: string): boolean {
+        const entry = this.#controllers.get(runId);
+        entry?.controller.abort(
+            new TaskSchedulerError(ErrorCode.CANCELLED, 'the run was cancelled by request', { task: entry.task })
+        );
+        return entry !== undefined;
+    }
+
+    /** Aborts every attempt in progress (the end of `stop()`'s grace period). */
+    cancelAll(): void {
+        for (const { controller, task } of this.#controllers.values()) {
+            controller.abort(
+                new TaskSchedulerError(ErrorCode.CANCELLED, 'the scheduler stopped before the run finished', { task })
+            );
+        }
+    }
+
+    /**
+     * Forgets a task's runs that haven't started: its queue, runs waiting for a slot and pending retries.
+     * With a reason, each dropped run is reported as skipped.
+     */
+    dropPending(runtime: TaskRuntime, reason?: SkipReason): void {
+        const waiting = this.#slots.drop(waiter => waiter.runtime === runtime).map(waiter => waiter.run);
+        runtime.waiting -= waiting.length;
+        const dropped = [...runtime.queue.splice(0), ...waiting];
+        // After the queue is empty, so ending a retried sequence can't start a queued run.
+        abandonRetries(this.#settle, runtime);
+        for (const run of dropped) {
+            if (reason === undefined) {
+                run.settled?.(null);
+            } else {
+                this.#skip(runtime, run, reason);
+            }
+        }
+    }
+
+    /** Resolves once no attempts are in progress (including ones that start while waiting). */
     async drain(): Promise<void> {
         while (this.#inFlight.size > 0) {
             await Promise.allSettled([...this.#inFlight]);
         }
     }
 
-    async #run(runtime: TaskRuntime, trigger: RunTrigger, scheduledFor: number, parent?: ChainLink): Promise<void> {
+    #skip(runtime: TaskRuntime, run: PendingRun, reason: SkipReason): void {
+        this.#ctx.events.emit('run:skipped', {
+            task: runtime.task.name,
+            reason,
+            trigger: run.trigger,
+            ...(run.parents.length === 0 ? {} : { parentRunIds: run.parents.map(parent => parent.record.id) })
+        });
+        const level = reason === 'overlap' || reason === 'queue-full' ? 'warn' : 'debug';
+        this.#ctx.log(level, `skipped a ${run.trigger} run: ${SKIP_REASONS[reason]}`, runtime.task.name);
+        run.settled?.(null);
+    }
+
+    /** Starts an attempt once a slot is free, without the overlap check (used for retries and queued runs). */
+    #start(runtime: TaskRuntime, run: PendingRun): void {
+        if (!this.#withinRate(runtime)) {
+            run.settled?.(null);
+            return;
+        }
+        runtime.waiting++;
+        this.#slots.acquire({
+            runtime,
+            run,
+            start: () => {
+                runtime.waiting--;
+                this.#launch(runtime, run);
+            }
+        });
+    }
+
+    #launch(runtime: TaskRuntime, run: PendingRun): void {
+        runtime.active++;
+        const id = this.#ctx.options.createId();
+        const controller = new AbortController();
+        this.#controllers.set(id, { controller, task: runtime.task.name });
+        const attempt = this.#execute(runtime, run, id, controller.signal).finally(() => {
+            this.#inFlight.delete(attempt);
+        });
+        this.#inFlight.add(attempt);
+    }
+
+    async #execute(runtime: TaskRuntime, run: PendingRun, id: string, cancelSignal: AbortSignal): Promise<void> {
         const { task } = runtime;
-        const { events } = this.#ctx;
-        let finished: FinishedRun;
+        const { events, options } = this.#ctx;
+        let finished: FinishedRun | undefined;
         try {
             finished = await runTask(
-                { task, trigger, scheduledFor, ...(parent === undefined ? {} : { parent }) },
+                { task, id, trigger: run.trigger, attempt: run.attempt, scheduledFor: run.scheduledFor, parents: run.parents },
                 {
-                    clock: this.#ctx.options.clock,
-                    createId: this.#ctx.options.createId,
+                    clock: options.clock,
                     executor: this.#executor,
-                    stopSignal: this.#stopSignal,
+                    cancelSignal,
                     writeLog: async entry => {
                         events.emit('run:log', { task: task.name, runId: entry.runId ?? '', entry });
                         await this.#ctx.writeLog(entry);
                     },
                     onStart: record => {
                         events.emit('run:started', record);
-                        this.#ctx.log('debug', `run ${record.id} started (${trigger})`, task.name);
+                        this.#ctx.log('debug', `run ${record.id} started (${run.trigger}, attempt ${run.attempt})`, task.name);
                     }
                 }
             );
         } catch (error) {
             // runTask never throws; if it somehow did, keep the task alive.
-            runtime.status = 'idle';
             this.#ctx.reportError(error, task.name);
-            this.#planner.arm(runtime);
-            return;
+        } finally {
+            this.#controllers.delete(id);
+            runtime.active--;
         }
-
-        const { record } = finished;
-        runtime.runCount++;
-        runtime.lastRun = record;
-        if (trigger === 'schedule') {
-            runtime.lastScheduledFor = scheduledFor;
-        }
-        if (runtime.status === 'running') {
-            runtime.status = 'idle'; // keep 'disabled' if that happened meanwhile
-        }
-
-        if (record.outcome === 'success') {
-            this.#ctx.log('debug', `run ${record.id} succeeded in ${record.durationMs} ms`, task.name);
-        } else {
-            this.#ctx.log('error', `run ${record.id} ended with ${record.outcome}: ${record.error?.message ?? ''}`, task.name);
-        }
-        events.emit('run:finished', record);
-        this.#recordRun(finished);
-
-        this.#planner.arm(runtime);
-        this.#triggerChildren(runtime, finished);
-    }
-
-    #recordRun({ record }: FinishedRun): void {
         try {
-            const pending = this.#ctx.options.store.recordRun(record);
-            if (pending instanceof Promise) {
-                pending.catch(error => this.#reportStoreError(error, record.task));
+            if (finished === undefined) {
+                run.settled?.(null);
+                this.#planner.arm(runtime);
+            } else {
+                settleRun(this.#settle, runtime, run, finished);
             }
-        } catch (error) {
-            this.#reportStoreError(error, record.task);
-        }
-    }
-
-    #reportStoreError(error: unknown, task: string): void {
-        this.#ctx.reportError(
-            new TaskSchedulerError(ErrorCode.INTERNAL, 'the store failed to record a run', { task, cause: error }),
-            task
-        );
-    }
-
-    #triggerChildren(runtime: TaskRuntime, finished: FinishedRun): void {
-        const children = this.#ctx.registry.children(runtime.task.name);
-        if (children.length === 0) {
-            return;
-        }
-        if (finished.record.outcome !== 'success') {
-            for (const child of children) {
-                this.#ctx.events.emit('run:skipped', {
-                    task: child.task.name,
-                    reason: 'parent-failed',
-                    parentRunId: finished.record.id
-                });
-            }
-            return;
-        }
-        const now = this.#ctx.options.clock.now();
-        for (const child of children) {
-            this.dispatch(child, 'dependency', now, finished);
+        } finally {
+            this.#slots.release();
         }
     }
 
@@ -175,6 +228,7 @@ export class Dispatcher {
                 { task: runtime.task.name }
             )
         );
+        this.dropPending(runtime);
         return false;
     }
 }

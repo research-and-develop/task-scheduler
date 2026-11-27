@@ -4,7 +4,9 @@
  */
 import {
     createScheduler,
+    describeSchedule,
     nextRun,
+    nextRuns,
     type ActionContext,
     type RunRecord,
     type SchedulerEventMap,
@@ -68,3 +70,37 @@ void action;
 
 const preview: Date | null = nextRun({ minutes: '*/15' });
 void preview;
+
+// Day-of-month, month and cron-string schedules
+scheduler
+    .add({ name: 'monthly', schedule: { daysOfMonth: 1, hours: 6 }, action: () => 1 })
+    .add({ name: 'yearly', schedule: { months: ['Jan', 7], daysOfMonth: '1,15' }, action: () => 1 })
+    .add({ name: 'cron', schedule: { cron: '0 9 * * Mon-Fri' }, action: () => 1 });
+// @ts-expect-error: cron strings go in `{ cron }`, not directly
+scheduler.add({ name: 'x', schedule: '0 9 * * *', action: () => 1 });
+const upcoming: Date[] = nextRuns({ cron: '@daily' }, 3);
+const text: string = describeSchedule({ every: '5m' });
+void upcoming;
+void text;
+
+// Retries, overlap and fan-in
+scheduler
+    .add({ name: 'r', schedule: { every: '1m' }, retry: { attempts: 3, delay: '10s', backoff: 'fixed' }, overlap: 'queue', action: () => 1 })
+    .add({ name: 'f', after: ['a', 'b'], action: ctx => ctx.input });
+// @ts-expect-error: unknown overlap policy
+scheduler.add({ name: 'x', schedule: { every: 1 }, overlap: 'merge', action: () => 1 });
+// @ts-expect-error: retry needs `attempts`
+scheduler.add({ name: 'x', schedule: { every: 1 }, retry: { delay: '1s' }, action: () => 1 });
+
+// Runtime control
+const manual: Promise<RunRecord | null> = scheduler.trigger('a');
+const pausedNames: string[] = scheduler.pauseGroup('rates');
+const cancelled: boolean = scheduler.cancel('run-id');
+scheduler.pause('a');
+scheduler.resume('a');
+scheduler.remove('a');
+scheduler.on('run:retrying', event => event.at.getTime() + event.attempt);
+scheduler.on('run:skipped', event => event.reason satisfies 'overlap' | 'queue-full' | 'paused' | 'parent-failed');
+void manual;
+void pausedNames;
+void cancelled;

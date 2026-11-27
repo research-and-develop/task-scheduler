@@ -1,0 +1,56 @@
+import { ErrorCode, TaskSchedulerError } from '../errors.ts';
+import { childrenOf } from '../task/graph.ts';
+import type { NormalizedTask } from '../task/types.ts';
+import { createRuntime, type TaskRuntime } from './runtime.ts';
+
+/** Holds every task by name, in the order added. */
+export class TaskRegistry {
+    readonly #runtimes = new Map<string, TaskRuntime>();
+    readonly #tasks = new Map<string, NormalizedTask>();
+
+    add(task: NormalizedTask): TaskRuntime {
+        if (this.#runtimes.has(task.name)) {
+            throw new TaskSchedulerError(ErrorCode.DUPLICATE_TASK, `a task named "${task.name}" already exists`, {
+                task: task.name
+            });
+        }
+        const runtime = createRuntime(task);
+        this.#runtimes.set(task.name, runtime);
+        this.#tasks.set(task.name, task);
+        return runtime;
+    }
+
+    get(name: string): TaskRuntime | undefined {
+        return this.#runtimes.get(name);
+    }
+
+    /** Like `get`, but throws UNKNOWN_TASK. */
+    require(name: string): TaskRuntime {
+        const runtime = this.#runtimes.get(name);
+        if (runtime === undefined) {
+            throw new TaskSchedulerError(ErrorCode.UNKNOWN_TASK, `there is no task named ${JSON.stringify(name)}`, {
+                task: String(name)
+            });
+        }
+        return runtime;
+    }
+
+    remove(name: string): void {
+        this.#runtimes.delete(name);
+        this.#tasks.delete(name);
+    }
+
+    all(): TaskRuntime[] {
+        return [...this.#runtimes.values()];
+    }
+
+    /** Normalized definitions by name, for graph checks. */
+    definitions(): ReadonlyMap<string, NormalizedTask> {
+        return this.#tasks;
+    }
+
+    /** Tasks that run directly after `name`. */
+    children(name: string): TaskRuntime[] {
+        return childrenOf(this.#tasks.values(), name).map(task => this.#runtimes.get(task.name) as TaskRuntime);
+    }
+}

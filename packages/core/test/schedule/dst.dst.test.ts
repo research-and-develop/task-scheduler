@@ -70,6 +70,16 @@ describe(`DST behaviour in ${zone}`, () => {
         expect(wall(second)).toBe(wall(local(y, m, d + 1, h, mi)));
     });
 
+    itIf(spring !== undefined)('a yearly date-and-time inside the gap runs shifted forward, then a year later', () => {
+        const [y, m, d] = spring!.day;
+        const [h, mi] = spring!.missing;
+        const schedule = parseSchedule({ months: m, daysOfMonth: d, hours: h, minutes: mi });
+        const first = nextRunAt(schedule, { after: local(y, 1, 1) }, env)!;
+        expect(wall(first)).toBe(spring!.runsAt);
+        const second = nextRunAt(schedule, { after: first }, env)!;
+        expect(wall(second)?.slice(0, 10)).toBe(`${y + 1}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    });
+
     itIf(spring !== undefined)('every-minute runs through the gap without duplicates', () => {
         const [y, m, d] = spring!.day;
         const schedule = parseSchedule({ minutes: '*' });

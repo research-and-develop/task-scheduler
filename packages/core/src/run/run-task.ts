@@ -3,25 +3,30 @@ import type { Executor } from '../execute/executor.ts';
 import type { LogEntry } from '../log/logger.ts';
 import type { ActionContext, LogInput, NormalizedTask } from '../task/types.ts';
 import type { Clock } from '../time/clock.ts';
-import { extendChain, type ChainLink } from './chain.ts';
+import { extendChain, inputFrom, type ChainLink } from './chain.ts';
 import { fromThrow, toRunError, type ActionOutcome } from './outcome.ts';
 import type { RunOutcome, RunRecord, RunSummary, RunTrigger } from './types.ts';
 
 export interface RunRequest {
     readonly task: NormalizedTask;
+    readonly id: string;
     readonly trigger: RunTrigger;
+    /** 1 for the first try. */
+    readonly attempt: number;
     /** When the run was due, epoch ms. */
     readonly scheduledFor: number;
-    /** The parent run, for `trigger: 'dependency'`. */
-    readonly parent?: ChainLink;
+    /** The parent runs, for `trigger: 'dependency'`, in the order of the task's `after`. */
+    readonly parents: readonly ChainLink[];
 }
 
 export interface RunDeps {
     readonly clock: Clock;
-    readonly createId: () => string;
     readonly executor: Executor;
-    /** Aborted when the scheduler stops; cancels the run. */
-    readonly stopSignal: AbortSignal;
+    /**
+     * Aborting it cancels the run (scheduler stop, `cancel(runId)`). Its reason, a
+     * `TaskSchedulerError` with code CANCELLED, becomes the run's error.
+     */
+    readonly cancelSignal: AbortSignal;
     /** Delivers an entry from `ctx.log()`. Must not throw. */
     readonly writeLog: (entry: LogEntry) => Promise<void>;
     /** Called once the run has started, with the record so far. Must not throw. */
@@ -44,16 +49,16 @@ const iso = (ms: number) => new Date(ms).toISOString();
  * the signal keeps running in the background, but its result is discarded.
  */
 export async function runTask(request: RunRequest, deps: RunDeps): Promise<FinishedRun> {
-    const { task, trigger, scheduledFor, parent } = request;
-    const id = deps.createId();
+    const { task, id, trigger, attempt, scheduledFor, parents } = request;
     const startedAt = deps.clock.now();
-    const chain: readonly RunSummary[] = parent === undefined ? Object.freeze([]) : extendChain(parent);
+    const chain: readonly RunSummary[] = extendChain(parents);
 
     const started: RunRecord = Object.freeze({
         id,
         task: task.name,
         trigger,
-        ...(parent === undefined ? {} : { parentRunId: parent.record.id }),
+        attempt,
+        ...(parents.length === 0 ? {} : { parentRunIds: Object.freeze(parents.map(parent => parent.record.id)) }),
         scheduledFor: iso(scheduledFor),
         startedAt: iso(startedAt)
     });
@@ -71,16 +76,19 @@ export async function runTask(request: RunRequest, deps: RunDeps): Promise<Finis
         }
     };
 
-    const onSchedulerStop = () =>
+    const onCancel = () => {
+        const reason: unknown = deps.cancelSignal.reason;
         stop({
             outcome: 'cancelled',
-            error: new TaskSchedulerError(ErrorCode.CANCELLED, 'the scheduler stopped before the run finished', {
-                task: task.name
-            })
+            error:
+                reason instanceof TaskSchedulerError
+                    ? reason
+                    : new TaskSchedulerError(ErrorCode.CANCELLED, 'the run was cancelled', { task: task.name, cause: reason })
         });
-    deps.stopSignal.addEventListener('abort', onSchedulerStop, { once: true });
-    if (deps.stopSignal.aborted) {
-        onSchedulerStop();
+    };
+    deps.cancelSignal.addEventListener('abort', onCancel, { once: true });
+    if (deps.cancelSignal.aborted) {
+        onCancel();
     }
 
     const timeoutMs = task.timeoutMs;
@@ -98,10 +106,10 @@ export async function runTask(request: RunRequest, deps: RunDeps): Promise<Finis
 
     const context: ActionContext = Object.freeze({
         args: task.args,
-        input: parent?.result,
+        input: inputFrom(task.trigger, parents),
         signal: controller.signal,
         task: Object.freeze(task.group === undefined ? { name: task.name } : { name: task.name, group: task.group }),
-        run: Object.freeze({ id, trigger, scheduledFor: new Date(scheduledFor), startedAt: new Date(startedAt) }),
+        run: Object.freeze({ id, trigger, attempt, scheduledFor: new Date(scheduledFor), startedAt: new Date(startedAt) }),
         chain,
         log: (entry: string | LogInput) => {
             const input: LogInput = typeof entry === 'string' ? { message: entry } : entry;
@@ -139,7 +147,7 @@ export async function runTask(request: RunRequest, deps: RunDeps): Promise<Finis
         }
     } finally {
         timeoutTimer?.cancel();
-        deps.stopSignal.removeEventListener('abort', onSchedulerStop);
+        deps.cancelSignal.removeEventListener('abort', onCancel);
     }
 
     const finishedAt = deps.clock.now();

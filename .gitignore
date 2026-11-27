@@ -20,6 +20,17 @@
 !/AGENTS.md
 !/CLAUDE.md
 
+# Docs: markdown at any depth (plans, audits, topic folders)
+!/docs/
+!/docs/**/
+!/docs/**/*.md
+
+# Runnable examples: TypeScript sources and their READMEs
+!/examples/
+!/examples/**/
+!/examples/**/*.ts
+!/examples/**/README.md
+
 # CI workflows
 !/.github/
 !/.github/workflows/

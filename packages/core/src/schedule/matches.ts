@@ -1,5 +1,6 @@
 import { dayOfWeek, secondsOfDay, toWallClock } from '../time/calendar.ts';
 import { assertNever } from '../util/invariant.ts';
+import { cronDayMatches } from './next-cron.ts';
 import type { Schedule } from './types.ts';
 
 /**
@@ -20,7 +21,7 @@ export function matches(schedule: Schedule, ms: number): boolean {
             if (ms % 1000 !== 0) return false;
             const wall = toWallClock(ms);
             return (
-                schedule.daysOfWeek.includes(dayOfWeek(wall)) &&
+                cronDayMatches(schedule, wall) &&
                 schedule.hours.includes(wall.hours) &&
                 schedule.minutes.includes(wall.minutes) &&
                 schedule.seconds.includes(wall.seconds)

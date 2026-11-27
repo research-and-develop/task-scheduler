@@ -1,16 +1,11 @@
 import { ErrorCode, ScheduleError, TaskSchedulerError } from '../errors.ts';
 import { SECONDS_PER_DAY } from '../time/calendar.ts';
 import { parseDuration } from '../time/duration.ts';
-import { parseDays, parseField } from './fields.ts';
+import { parseCanonicalCron, parseCronFields, type CronFieldsInput } from './cron-fields.ts';
+import { cronToFields } from './cron-string.ts';
+import { parseDays } from './fields.ts';
 import { parseWindow } from './time-of-day.ts';
-import type { DayOfWeek, DaysInput, FieldInput, Schedule, ScheduleInput } from './types.ts';
-
-const CRON_FIELDS = ['seconds', 'minutes', 'hours', 'days'] as const; // finest to coarsest
-const FIELD_RANGES = {
-    seconds: { min: 0, max: 59 },
-    minutes: { min: 0, max: 59 },
-    hours: { min: 0, max: 23 }
-} as const;
+import type { DayOfWeek, DaysInput, Schedule, ScheduleInput } from './types.ts';
 
 function invalid(path: string, message: string): never {
     throw new ScheduleError(ErrorCode.INVALID_SCHEDULE, message, path);
@@ -39,29 +34,6 @@ function freezeSchedule<T extends Schedule>(schedule: T): T {
     return Object.freeze(schedule);
 }
 
-function parseCron(input: Record<string, unknown>, path: string): Schedule {
-    // Fields finer than the finest one given default to 0; coarser ones default to every value.
-    const finest = CRON_FIELDS.findIndex(field => input[field] !== undefined);
-    if (finest === -1) {
-        invalid(path, 'is empty; give "at", "every", "between", or at least one of "days", "hours", "minutes", "seconds"');
-    }
-    const field = (name: 'seconds' | 'minutes' | 'hours') => {
-        const value = input[name] as FieldInput | undefined;
-        const range = { ...FIELD_RANGES[name], path: `${path}.${name}` };
-        if (value !== undefined) {
-            return parseField(value, range);
-        }
-        return CRON_FIELDS.indexOf(name) < finest ? Object.freeze([0]) : parseField('*', range);
-    };
-    return freezeSchedule({
-        kind: 'cron',
-        seconds: field('seconds'),
-        minutes: field('minutes'),
-        hours: field('hours'),
-        daysOfWeek: parseDays(input.days as DaysInput | undefined, `${path}.days`)
-    });
-}
-
 /** Re-validates an already canonical schedule (e.g. one loaded from storage). */
 function parseCanonical(input: Schedule, path: string): Schedule {
     switch (input.kind) {
@@ -73,14 +45,8 @@ function parseCanonical(input: Schedule, path: string): Schedule {
             return freezeSchedule({ kind: 'interval', everyMs: positiveDuration(input.everyMs, `${path}.everyMs`) });
         }
         case 'cron':
-            onlyKeys(input, ['kind', 'seconds', 'minutes', 'hours', 'daysOfWeek'], path, 'cron');
-            return freezeSchedule({
-                kind: 'cron',
-                seconds: parseField(input.seconds, { ...FIELD_RANGES.seconds, path: `${path}.seconds` }),
-                minutes: parseField(input.minutes, { ...FIELD_RANGES.minutes, path: `${path}.minutes` }),
-                hours: parseField(input.hours, { ...FIELD_RANGES.hours, path: `${path}.hours` }),
-                daysOfWeek: parseDays(input.daysOfWeek as readonly DayOfWeek[], `${path}.daysOfWeek`)
-            });
+            onlyKeys(input, ['kind', 'seconds', 'minutes', 'hours', 'daysOfMonth', 'months', 'daysOfWeek'], path, 'cron');
+            return parseCanonicalCron(input, path);
         case 'window': {
             onlyKeys(input, ['kind', 'startSec', 'endSec', 'daysOfWeek'], path, 'window');
             const inDay = (value: number, name: string) => {
@@ -154,6 +120,10 @@ export function parseSchedule(input: ScheduleInput, path = 'schedule'): Schedule
             daysOfWeek: parseDays(raw.days as DaysInput | undefined, `${path}.days`)
         });
     }
-    onlyKeys(raw, ['days', 'hours', 'minutes', 'seconds'], path, 'cron-like');
-    return parseCron(raw, path);
+    if ('cron' in raw) {
+        onlyKeys(raw, ['cron'], path, 'cron');
+        return parseCronFields(cronToFields(raw.cron, `${path}.cron`), `${path}.cron`);
+    }
+    onlyKeys(raw, ['months', 'daysOfMonth', 'days', 'hours', 'minutes', 'seconds'], path, 'cron-like');
+    return parseCronFields(raw as CronFieldsInput, path);
 }

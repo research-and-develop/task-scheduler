@@ -33,6 +33,7 @@ describe('normalizeTask', () => {
             args: { limit: 5 },
             group: 'rates',
             timeoutMs: 30_000,
+            overlap: 'skip',
             trigger: { kind: 'schedule', schedule: { kind: 'interval', everyMs: 300_000 }, runOnStart: true }
         });
         expect(Object.isFrozen(task)).toBe(true);
@@ -40,8 +41,22 @@ describe('normalizeTask', () => {
 
     it('normalizes a dependent task', () => {
         expect(normalizeTask({ name: 'save', after: 'fetch-rates', action })).toMatchObject({
-            trigger: { kind: 'after', parent: 'fetch-rates' }
+            trigger: { kind: 'after', parents: ['fetch-rates'], fanIn: false }
         });
+    });
+
+    it('normalizes fan-in: a list of parents', () => {
+        const task = normalizeTask({ name: 'report', after: ['rates', 'prices'], action });
+        expect(task.trigger).toEqual({ kind: 'after', parents: ['rates', 'prices'], fanIn: true });
+        expect(task.trigger.kind === 'after' && Object.isFrozen(task.trigger.parents)).toBe(true);
+        // A one-element list is still fan-in: ctx.input is a record
+        expect(normalizeTask({ name: 'r', after: ['rates'], action }).trigger).toMatchObject({ fanIn: true });
+    });
+
+    it('normalizes retry and overlap', () => {
+        const task = normalizeTask({ name: 'a', action, schedule: { every: 1 }, retry: { attempts: 3, delay: '10s' }, overlap: 'queue' });
+        expect(task.retry).toEqual({ attempts: 3, delayMs: 10_000, backoff: 'exponential', maxDelayMs: 3_600_000, jitter: false });
+        expect(task.overlap).toBe('queue');
     });
 
     it('defaults runOnStart to false and leaves optional fields out', () => {
@@ -49,6 +64,8 @@ describe('normalizeTask', () => {
         expect(task.trigger).toMatchObject({ runOnStart: false });
         expect(task).not.toHaveProperty('group');
         expect(task).not.toHaveProperty('timeoutMs');
+        expect(task).not.toHaveProperty('retry');
+        expect(task.overlap).toBe('skip');
     });
 
     it.each([
@@ -62,7 +79,13 @@ describe('normalizeTask', () => {
         [{ name: 'a', action, schedule: { every: 1 }, after: 'b' }, /either "schedule" or "after", not both/],
         [{ name: 'a', action, after: 'b', runOnStart: true }, /"runOnStart" only applies/],
         [{ name: 'a', action, after: 'a' }, /can't run after itself/],
-        [{ name: 'a', action, after: 'not valid!' }, /"after" must be the name/],
+        [{ name: 'a', action, after: 'not valid!' }, /"after" must name other tasks/],
+        [{ name: 'a', action, after: [] }, /"after" must name at least one task/],
+        [{ name: 'a', action, after: ['b', 'a'] }, /can't run after itself/],
+        [{ name: 'a', action, after: ['b', 'b'] }, /lists a task twice/],
+        [{ name: 'a', action, after: ['b', 7] }, /"after" must name other tasks, got 7/],
+        [{ name: 'a', action, schedule: { every: 1 }, overlap: 'merge' }, /"overlap" must be one of "skip", "queue", "allow"/],
+        [{ name: 'a', action, schedule: { every: 1 }, retry: 3 }, /"retry" must be an object/],
         [{ name: 'a', action, schedule: { every: 1 }, runOnStart: 'yes' }, /"runOnStart" must be true or false/],
         [{ name: 'a', action, schedule: { every: 1 }, timeout: 'soon' }, /timeout/],
         [{ name: 'a', action, schedule: { every: 1 }, timeout: 0 }, /at least 1 millisecond/],
