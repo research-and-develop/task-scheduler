@@ -1,5 +1,6 @@
 # CI: on every push to master and every pull request.
-#   check → build, type-check, test (incl. DST time zones), package rules, pack, consumer smoke test
+#   check → build, type-check (incl. examples), test (incl. DST time zones), package rules, examples, pack,
+#           consumer smoke test
 #   test  → build + test on Linux and Windows, on the oldest supported Node and the current one
 name: CI
 
@@ -31,6 +32,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run check:packages
+      - run: npm run examples
       - run: npm pack --dry-run --workspaces
       - run: npm run smoke
 

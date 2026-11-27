@@ -22,6 +22,7 @@
         "test:watch": "vitest",
         "check:packages": "node scripts/check-packages.ts",
         "smoke": "node scripts/smoke-test.ts",
+        "examples": "node scripts/run-examples.ts",
         "check": "npm run build && npm run typecheck && npm test && npm run check:packages"
     },
     "devDependencies": {

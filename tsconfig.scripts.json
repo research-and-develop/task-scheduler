@@ -6,5 +6,5 @@
         "declaration": false,
         "allowImportingTsExtensions": true
     },
-    "include": ["scripts", "vitest.config.ts"]
+    "include": ["scripts", "examples", "vitest.config.ts"]
 }
