@@ -58,7 +58,7 @@ describe('nextWindow', () => {
     it('window 10:30-11:00 picked from 10:15 stays inside it (old suite)', () => {
         const random = seededRandom(3);
         for (let i = 0; i < 200; i++) {
-            const at = nextWindow(windowOf({ between: '10:30-11:00' }), { after: local(2023, 11, 20, 10, 15) }, { random });
+            const at = nextWindow(windowOf({ between: '10:30-11:00' }), { after: local(2023, 11, 20, 10, 15) }, { random })!;
             expect(at).toBeGreaterThanOrEqual(local(2023, 11, 20, 10, 30));
             expect(at).toBeLessThanOrEqual(local(2023, 11, 20, 11));
             expect(at % 1000).toBe(0);
@@ -117,7 +117,7 @@ describe('nextWindow: windows that cross midnight', () => {
         const random = seededRandom(5);
         const after = local(2023, 11, 24, 12);
         for (let i = 0; i < 200; i++) {
-            const at = nextWindow(windowOf(fridayNight), { after }, { random });
+            const at = nextWindow(windowOf(fridayNight), { after }, { random })!;
             expect(at).toBeGreaterThanOrEqual(local(2023, 11, 24, 22));
             expect(at).toBeLessThanOrEqual(local(2023, 11, 25, 2));
             expect(at % 1000).toBe(0);

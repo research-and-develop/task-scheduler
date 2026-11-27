@@ -83,6 +83,12 @@ assert.ok(lunch.every(d => d.getHours() * 60 + d.getMinutes() >= 12 * 60 && d.ge
 const fridayNight = preview('Random time on Friday night', { between: '22:00-02:00', days: 'Fri' });
 assert.ok(fridayNight.every(d => (d.getDay() === 5 && d.getHours() >= 22) || (d.getDay() === 6 && d.getHours() <= 2)));
 
+// Limited schedules: from, until and times work on every form except { at }. A date-only `until` is the end of that day.
+const advent = preview('Daily at 18:00 in Advent', { hours: 18, from: '2026-12-01', until: '2026-12-24' }, 30);
+assert.equal(advent.length, 24);
+const fourMondays = preview('The next four Mondays', { cron: '0 9 * * Mon', times: 4 }, 10);
+assert.equal(fourMondays.length, 4, 'previews stop after `times` runs');
+
 // parseSchedule turns any input into the canonical, frozen form. The canonical form is accepted as input too.
 const canonical = parseSchedule({ cron: '0 9 * * Mon-Fri' });
 console.log('Canonical form of "0 9 * * Mon-Fri":', JSON.stringify(canonical));

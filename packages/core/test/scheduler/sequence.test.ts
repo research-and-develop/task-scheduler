@@ -142,7 +142,7 @@ describe('TaskRegistry.replace', () => {
 describe('TaskState', () => {
     it('starts empty and survives a JSON round trip unchanged', () => {
         const state = initialTaskState();
-        expect(state).toEqual({ paused: false, runCount: 0 });
+        expect(state).toEqual({ paused: false, runCount: 0, occurrences: 0 });
         expect(JSON.parse(JSON.stringify(state))).toEqual(state);
     });
 

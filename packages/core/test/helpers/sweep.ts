@@ -4,6 +4,7 @@ import { nextRunAt } from '../../src/schedule/next-run.ts';
 import { parseSchedule } from '../../src/schedule/parse.ts';
 import type { ScheduleInput } from '../../src/schedule/types.ts';
 import { seededRandom } from '../../src/testing.ts';
+import { local } from './local.ts';
 
 export const SWEEP_SCHEDULES: readonly ScheduleInput[] = [
     { seconds: '*' },
@@ -24,7 +25,11 @@ export const SWEEP_SCHEDULES: readonly ScheduleInput[] = [
     { cron: '0 */20 8-18 * * Mon-Fri' },
     { daysOfMonth: 'L', hours: 18 }, // the last day of the month
     { days: 'Fri', nth: 'last', hours: 17 },
-    { cron: '0 30 2 * * SUN#2' } // the US spring-forward Sunday, inside its gap
+    { cron: '0 30 2 * * SUN#2' }, // the US spring-forward Sunday, inside its gap
+    // Bounded schedules. Every sweep covers mid-2024, so each bound falls inside it.
+    { every: '7h', from: local(2024, 6, 15, 12) },
+    { hours: '9,17', until: local(2024, 9, 1) },
+    { minutes: '*/30', times: 3 }
 ];
 
 const HOUR = 3_600_000;
@@ -68,7 +73,36 @@ function bruteForceFirstMatch(schedule: ReturnType<typeof parseSchedule>, after:
     return null;
 }
 
-type WindowSchedule = Extract<ReturnType<typeof parseSchedule>, { kind: 'window' }>;
+type Schedule = ReturnType<typeof parseSchedule>;
+type WindowSchedule = Extract<Schedule, { kind: 'window' }>;
+
+/**
+ * A sweep makes hundreds of thousands of checks, and each `expect` call costs microseconds, which
+ * added up to most of the sweep's time. Checks in the loop are plain conditions that call `expect`
+ * only when they fail, with a message built only then.
+ */
+function ensure(ok: boolean, message: () => string): void {
+    if (!ok) expect.fail(message());
+}
+
+const show = (ms: number | null) => (ms === null ? 'null' : new Date(ms).toString());
+
+/**
+ * Checks the bounds of one result: it lies within `from` and `until`, `matches` agrees on the instants
+ * just outside them, and a cron schedule with `times` ends at that count and not before.
+ */
+function checkBounds(schedule: Schedule, after: number, at: number): void {
+    if (schedule.kind === 'once') return;
+    const { from, until, times } = schedule;
+    ensure(from === undefined || (at >= from && !matches(schedule, from - 1000)), () => `${show(at)} is before from, or matches says so`);
+    ensure(until === undefined || (at <= until && !matches(schedule, until + 1000)), () => `${show(at)} is after until, or matches says so`);
+    if (times !== undefined && schedule.kind === 'cron') {
+        const env = { random: () => 0 };
+        const atLimit = nextRunAt(schedule, { after, count: times }, env);
+        const below = nextRunAt(schedule, { after, count: times - 1 }, env);
+        ensure(atLimit === null && below === at, () => `times: ${show(atLimit)} at the limit, ${show(below)} below it, expected ${show(at)}`);
+    }
+}
 
 /**
  * Asks a window for its next run after it ran at `at` (`last = at`, as the planner does) and checks the
@@ -77,18 +111,19 @@ type WindowSchedule = Extract<ReturnType<typeof parseSchedule>, { kind: 'window'
  */
 function checkOncePerWindow(schedule: WindowSchedule, at: number, random: () => number, near: (a: number, b: number) => boolean): void {
     const again = nextRunAt(schedule, Object.freeze({ after: at, last: at }), { random }) as number;
-    expect(again).toBeGreaterThan(at);
+    ensure(again > at, () => `${show(again)} is not after ${show(at)}`);
     if (near(at, again)) return;
     const lengthSec = (schedule.endSec - schedule.startSec + 86_400) % 86_400;
-    expect(matches(schedule, again)).toBe(true);
-    expect(again - at, `ran twice in one window: ${new Date(at).toString()}`).toBeGreaterThanOrEqual((86_400 - lengthSec) * 1000);
+    ensure(matches(schedule, again), () => `${show(again)} doesn't match`);
+    ensure(again - at >= (86_400 - lengthSec) * 1000, () => `ran twice in one window: ${show(at)} and ${show(again)}`);
 }
 
 /**
  * Sweeps many cursor positions over [from, to] and checks, for every schedule:
  * the search terminates, returns an instant strictly after the cursor, that instant fits the
  * schedule, no matching instant was skipped (sampled brute force), and inputs are untouched.
- * Windows are also asked again with `last` set, to check they run once per window.
+ * Windows are also asked again with `last` set, to check they run once per window. Bounded schedules
+ * may end (`until`), and once one has ended it stays ended for every later cursor.
  * Near DST transitions the fit and no-skip checks are relaxed: shifted gap times and the
  * deliberate single run of a repeated time are expected there.
  */
@@ -100,29 +135,41 @@ export function sweep(from: number, to: number, stride: number): { checks: numbe
     for (const input of SWEEP_SCHEDULES) {
         const schedule = parseSchedule(input);
         const frozen = JSON.stringify(schedule);
+        const mayEnd = schedule.kind !== 'once' && schedule.until !== undefined;
+        let ended = false;
         let sample = 0;
         for (let after = from; after <= to; after += stride, sample++) {
             const cursor = Object.freeze({ after });
             const result = nextRunAt(schedule, cursor, { random });
-            expect(result, `${JSON.stringify(input)} after ${new Date(after).toISOString()}`).not.toBeNull();
+            const label = () => `${JSON.stringify(input)} after ${new Date(after).toISOString()}`;
+            if (result === null && mayEnd) {
+                ended = true;
+                checks++;
+                continue;
+            }
+            ensure(result !== null, () => `${label()}: no next run`);
+            ensure(!ended, () => `${label()}: ran again after it had ended`);
             const at = result as number;
-            expect(at).toBeGreaterThan(after);
+            ensure(at > after, () => `${label()}: ${show(at)} is not after the cursor`);
+            checkBounds(schedule, after, at);
 
             const near = (a: number, b: number) => anyBetween(transitions, a - 3 * HOUR, b + 3 * HOUR);
             const nearTransition = near(after, at);
             if (schedule.kind === 'window') checkOncePerWindow(schedule, at, random, near);
             if (!nearTransition) {
-                expect(matches(schedule, at), `${JSON.stringify(input)} gave ${new Date(at).toString()}`).toBe(true);
+                ensure(matches(schedule, at), () => `${label()}: gave ${show(at)}, which doesn't match`);
                 if (schedule.kind === 'cron' && sample % 50 === 0) {
                     const step = schedule.seconds.length === 1 && schedule.seconds[0] === 0 ? 60_000 : 1000;
                     if ((at - after) / step <= MAX_BRUTE_FORCE_STEPS) {
-                        expect(bruteForceFirstMatch(schedule, after, at, step)).toBe(at);
+                        const first = bruteForceFirstMatch(schedule, after, at, step);
+                        ensure(first === at, () => `${label()}: skipped ${show(first)} on the way to ${show(at)}`);
                     }
                 }
             }
             checks++;
         }
         expect(JSON.stringify(schedule)).toBe(frozen);
+        expect(ended, `${JSON.stringify(input)} should end within the sweep`).toBe(mayEnd);
     }
     return { checks };
 }

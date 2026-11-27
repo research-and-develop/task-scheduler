@@ -60,7 +60,14 @@ describe('describeSchedule', () => {
         [{ days: 'Sun', nth: 5, hours: 8 }, 'at 08:00 on the fifth Sunday of the month'],
         [{ days: 'Sun', nth: 2, months: 'Mar', hours: 2 }, 'at 02:00 on the second Sunday of the month in March'],
         [{ days: 'Mon', daysOfMonth: '1-14', hours: 9 }, 'at 09:00 on the first and second Monday of the month'],
-        [{ days: 'Mon', daysOfMonth: '1-6', hours: 9 }, 'at 09:00 on day 1 to 6 of the month, if it is a Monday']
+        [{ days: 'Mon', daysOfMonth: '1-6', hours: 9 }, 'at 09:00 on day 1 to 6 of the month, if it is a Monday'],
+        // Bounds come last.
+        [{ every: '1h', from: '2026-12-01T09:00', until: '2026-12-24' }, 'every hour, from 1 Dec 2026 09:00, until the end of 24 Dec 2026'],
+        [{ cron: '0 9 * * Mon', times: 4 }, 'at 09:00 on Monday, 4 times'],
+        [{ hours: 9, times: 1 }, 'at 09:00 every day, once'],
+        [{ hours: 9, from: '2026-12-01' }, 'at 09:00 every day, from 1 Dec 2026'],
+        [{ minutes: '*/15', until: '2026-12-01T17:30:15' }, 'every 15 minutes, until 1 Dec 2026 17:30:15'],
+        [{ between: '22:00-02:00', days: 'Fri', from: '2026-01-02', times: 3 }, 'once between 22:00 and 02:00 the next day, starting on Friday, from 2 Jan 2026, 3 times']
     ])('%j → %s', (input, expected) => {
         expect(describeSchedule(input)).toBe(expected);
     });

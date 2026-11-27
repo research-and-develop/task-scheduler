@@ -1,5 +1,6 @@
 import { dayOfWeek, secondsOfDay, toWallClock } from '../time/calendar.ts';
 import { assertNever } from '../util/invariant.ts';
+import { withinBounds } from './bounds.ts';
 import { cronDayMatches } from './next-cron.ts';
 import { isOvernight } from './next-window.ts';
 import type { DayOfWeek, Schedule } from './types.ts';
@@ -12,8 +13,11 @@ import type { DayOfWeek, Schedule } from './types.ts';
  * - window: on a whole second inside an allowed day's window. An overnight window's early hours
  *   belong to the day before, the day it started on.
  * Instants shifted by a DST gap (02:30 running at 03:30) don't match their original wall time.
+ * Instants before `from` or after `until` never match. `times` isn't checked: that needs the number of
+ * runs so far, which an instant doesn't carry.
  */
 export function matches(schedule: Schedule, ms: number): boolean {
+    if (schedule.kind !== 'once' && !withinBounds(schedule, ms)) return false;
     switch (schedule.kind) {
         case 'once':
             return ms === schedule.at;

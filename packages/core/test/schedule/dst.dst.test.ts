@@ -166,6 +166,34 @@ describe(`DST behaviour in ${zone}`, () => {
         });
     }
 
+    itIf(spring !== undefined)('a from inside the spring-forward gap moves forward with it', () => {
+        const [y, m, d] = spring!.day;
+        const [h, mi] = spring!.missing;
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const from = `${y}-${pad(m)}-${pad(d)}T${pad(h)}:${pad(mi)}`;
+        const interval = parseSchedule({ every: '1h', from });
+        expect(interval.kind === 'interval' && wall(interval.from!)).toBe(spring!.runsAt);
+        expect(wall(nextRunAt(interval, { after: local(y, m, d - 1) }, env))).toBe(spring!.runsAt);
+        // A quarter-hour cron starts at the shifted instant too: 03:30 (02:45 in Lord Howe) is on a quarter hour.
+        const cron = parseSchedule({ minutes: '*/15', from });
+        expect(wall(nextRunAt(cron, { after: local(y, m, d - 1) }, env))).toBe(spring!.runsAt);
+    });
+
+    it('date-only from and until are local midnight and the end of the local day, also on DST change days', () => {
+        const days = [spring?.day, fall?.day, [2024, 1, 15]].filter(Boolean) as [number, number, number][];
+        for (const [y, m, d] of days) {
+            const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            const schedule = parseSchedule({ every: '1h', from: date, until: date });
+            if (schedule.kind !== 'interval') throw new Error('expected an interval');
+            expect(wall(schedule.from!)).toBe(`${date} 00:00:00`);
+            expect(schedule.until! + 1).toBe(local(y, m, d + 1));
+            expect(wall(schedule.until!)).toBe(`${date} 23:59:59`);
+            // Whole-second kinds end at 23:59:59.000.
+            const cron = parseSchedule({ minutes: '*', until: date });
+            expect(cron.kind === 'cron' && cron.until).toBe(local(y, m, d + 1) - 1000);
+        }
+    });
+
     it('sweep over 2024: terminates, moves forward, fits, skips nothing', { timeout: 30_000 }, () => {
         const stride = (5 * 3600 + 7 * 60 + 11) * 1000 + 7;
         expect(sweep(local(2024, 1, 1), local(2024, 12, 31), stride).checks).toBeGreaterThan(10_000);

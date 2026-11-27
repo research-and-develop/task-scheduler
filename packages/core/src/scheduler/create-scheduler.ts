@@ -36,13 +36,17 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
     /**
      * Starts a scheduled task's life: run it now (runOnStart) and plan its next run. An `every`
      * schedule that runs on start is planned when that run finishes instead.
+     * The startup run ignores `from` and `times` but not `until`: once that has passed, it is left out.
      */
     const activate = (runtime: TaskRuntime) => {
         const { trigger } = runtime.task;
         if (trigger.kind !== 'schedule' || runtime.state.paused) {
             return;
         }
-        if (trigger.runOnStart) {
+        const { schedule } = trigger;
+        const ended = schedule.kind !== 'once' && schedule.until !== undefined && resolved.clock.now() > schedule.until;
+        const startup = trigger.runOnStart && !ended;
+        if (startup) {
             dispatcher.submit(runtime, {
                 trigger: 'startup',
                 scheduledFor: resolved.clock.now(),
@@ -51,7 +55,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
                 attempt: 1
             });
         }
-        if (!(trigger.runOnStart && trigger.schedule.kind === 'interval')) {
+        if (!(startup && schedule.kind === 'interval')) {
             planner.arm(runtime);
         }
     };

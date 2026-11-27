@@ -43,6 +43,11 @@ First release of the TypeScript rewrite.
 - `NthInput` type.
 - Windows that cross midnight: `{ between: '22:00-02:00', days: 'Fri' }` is Friday night into Saturday. `days` names the
   day the window starts. Before, such a window was rejected.
+- Limited schedules: `from`, `until` and `times` on every form except `{ at }`. A date-only `until` is the end of that
+  local day. `times` counts occurrences in memory until Phase 3 (a restart counts from 0). The canonical form gains
+  optional `from`, `until` and `times`, left out when not set, so existing schedules serialise exactly as before.
+- `describeSchedule` appends the bounds: "every hour, from 1 Dec 2026 09:00, until the end of 24 Dec 2026", "…, 4 times".
+- `BoundsInput` and `ScheduleBounds` types.
 
 ### Changed in the core API upgrade
 

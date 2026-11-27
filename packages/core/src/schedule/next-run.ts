@@ -1,5 +1,6 @@
 import { mathRandom, type Random } from '../time/random.ts';
 import { assertNever, invariant } from '../util/invariant.ts';
+import { nextWithinBounds } from './bounds.ts';
 import { nextCron } from './next-cron.ts';
 import { nextInterval } from './next-interval.ts';
 import { nextOnce } from './next-once.ts';
@@ -9,8 +10,9 @@ import type { Schedule, ScheduleCursor, ScheduleEnv, ScheduleInput } from './typ
 
 /**
  * The next run of a canonical schedule, as epoch ms strictly after `cursor.after`, or `null`
- * when it will never run again. Pure: same inputs (and random values) give the same answer,
- * and nothing passed in is modified.
+ * when it will never run again: a one-off time has passed, or the bounds (`from`, `until`, `times`
+ * with `cursor.count`) leave no more runs. Pure: same inputs (and random values) give the same
+ * answer, and nothing passed in is modified.
  */
 export function nextRunAt(schedule: Schedule, cursor: ScheduleCursor, env: ScheduleEnv): number | null {
     let next: number | null;
@@ -19,13 +21,13 @@ export function nextRunAt(schedule: Schedule, cursor: ScheduleCursor, env: Sched
             next = nextOnce(schedule, cursor);
             break;
         case 'interval':
-            next = nextInterval(schedule, cursor);
+            next = nextWithinBounds(schedule, cursor, start => nextInterval(schedule, start));
             break;
         case 'cron':
-            next = nextCron(schedule, cursor);
+            next = nextWithinBounds(schedule, cursor, start => nextCron(schedule, start));
             break;
         case 'window':
-            next = nextWindow(schedule, cursor, env);
+            next = nextWithinBounds(schedule, cursor, start => nextWindow(schedule, start, env));
             break;
         default:
             return assertNever(schedule, 'Unknown schedule kind');
@@ -46,6 +48,7 @@ export interface NextRunOptions {
 /**
  * Previews when a schedule runs next, e.g. `nextRun({ hours: 9, days: 'weekdays' })`.
  * Returns `null` if it never runs again. Throws `ScheduleError` for an invalid schedule.
+ * `times` counts from here: the preview assumes no runs have happened yet.
  */
 export function nextRun(schedule: ScheduleInput, options: NextRunOptions = {}): Date | null {
     const after = (options.after ?? new Date()).getTime();
@@ -60,7 +63,7 @@ export const MAX_PREVIEW_RUNS = 1000;
 
 /**
  * Previews the next `count` runs of a schedule (1 to 1000), e.g. `nextRuns({ cron: '0 9 * * Mon' }, 5)`.
- * Stops early if the schedule ends. `every` schedules assume each run takes no time.
+ * Stops early if the schedule ends (`until`, `times`). `every` schedules assume each run takes no time.
  * Throws `ScheduleError` for an invalid schedule.
  */
 export function nextRuns(schedule: ScheduleInput, count: number, options: NextRunOptions = {}): Date[] {
@@ -73,7 +76,8 @@ export function nextRuns(schedule: ScheduleInput, count: number, options: NextRu
     let last = options.last?.getTime();
     const runs: Date[] = [];
     for (let next: number | null = 0; runs.length < count && next !== null; ) {
-        next = nextRunAt(parsed, last === undefined ? { after } : { after, last }, { random });
+        const count = runs.length;
+        next = nextRunAt(parsed, last === undefined ? { after, count } : { after, last, count }, { random });
         if (next !== null) {
             runs.push(new Date(next));
             after = next;

@@ -23,6 +23,7 @@ export { MAX_PREVIEW_RUNS, nextRun, nextRuns } from './schedule/next-run.ts';
 export type { NextRunOptions } from './schedule/next-run.ts';
 export { describeSchedule } from './schedule/describe.ts';
 export type {
+    BoundsInput,
     DayName,
     DayOfWeek,
     DaysInput,
@@ -31,6 +32,7 @@ export type {
     MonthsInput,
     NthInput,
     Schedule,
+    ScheduleBounds,
     ScheduleInput
 } from './schedule/types.ts';
 

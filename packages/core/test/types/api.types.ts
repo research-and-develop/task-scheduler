@@ -8,7 +8,9 @@ import {
     nextRun,
     nextRuns,
     type ActionContext,
+    type BoundsInput,
     type NthInput,
+    type ScheduleBounds,
     type RunRecord,
     type SchedulerEventMap,
     type TaskDefinition
@@ -93,6 +95,19 @@ void nth;
 scheduler.add({ name: 'x', schedule: { days: 'Fri', nth: 6 }, action: () => 1 });
 // @ts-expect-error: one spelling only: 'last', not 'Last'
 scheduler.add({ name: 'x', schedule: { days: 'Fri', nth: 'Last' }, action: () => 1 });
+
+// Windows across midnight, and bounds on every repeating form
+scheduler
+    .add({ name: 'night', schedule: { between: '22:00-02:00', days: 'Fri', until: new Date(2027, 0, 1) }, action: () => 1 })
+    .add({ name: 'advent', schedule: { every: '1h', from: '2026-12-01T09:00', until: '2026-12-24' }, action: () => 1 })
+    .add({ name: 'four', schedule: { cron: '0 9 * * Mon', times: 4 }, action: () => 1 })
+    .add({ name: 'start', schedule: { hours: 9, from: Date.now() }, action: () => 1 });
+const bounds: BoundsInput = { from: new Date(), until: '2027-01-01', times: 3 };
+const canonicalBounds: ScheduleBounds = { from: 0, until: 1, times: 2 };
+void bounds;
+void canonicalBounds;
+// @ts-expect-error: times is a number
+scheduler.add({ name: 'x', schedule: { every: '1h', times: '3' }, action: () => 1 });
 const upcoming: Date[] = nextRuns({ cron: '@daily' }, 3);
 const text: string = describeSchedule({ every: '5m' });
 void upcoming;

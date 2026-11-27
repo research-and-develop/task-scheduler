@@ -1,4 +1,4 @@
-import { toWallClock } from '../time/calendar.ts';
+import { secondsOfDay, toWallClock } from '../time/calendar.ts';
 import { assertNever } from '../util/invariant.ts';
 import { CRON_RANGES, type CronSchedule } from './cron-fields.ts';
 import { describeCronDays, describeDaysOfWeek, isAll, joinWords, listOf } from './describe-days.ts';
@@ -16,6 +16,8 @@ const UNITS: readonly (readonly [number, string])[] = [
 ];
 /** Up to this many times of day are listed one by one ("at 09:00 and 17:00"). */
 const MAX_LISTED_TIMES = 6;
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LAST_SECOND_OF_DAY = 86_399;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -89,13 +91,39 @@ function describeCron(s: CronSchedule): string {
     return [times.text, describeCronDays(s, times.listed)].filter(Boolean).join(' ');
 }
 
+/** "1 Dec 2026", plus the time unless it is midnight: "1 Dec 2026 09:00". */
+function dateText(ms: number): string {
+    const w = toWallClock(ms);
+    const sec = secondsOfDay(w);
+    const date = `${w.day} ${MONTHS_SHORT[w.month] ?? ''} ${w.year}`;
+    return sec === 0 ? date : `${date} ${timeOfDay(sec, w.seconds !== 0)}`;
+}
+
+/** ", from 1 Dec 2026 09:00, until the end of 24 Dec 2026, 4 times": the bounds, or '' without any. */
+function describeBounds(schedule: Exclude<Schedule, { kind: 'once' }>): string {
+    const parts: string[] = [];
+    if (schedule.from !== undefined) parts.push(`from ${dateText(schedule.from)}`);
+    if (schedule.until !== undefined) {
+        const w = toWallClock(schedule.until);
+        const endOfDay = secondsOfDay(w) === LAST_SECOND_OF_DAY;
+        parts.push(endOfDay ? `until the end of ${w.day} ${MONTHS_SHORT[w.month] ?? ''} ${w.year}` : `until ${dateText(schedule.until)}`);
+    }
+    if (schedule.times !== undefined) parts.push(schedule.times === 1 ? 'once' : `${schedule.times} times`);
+    return parts.map(part => `, ${part}`).join('');
+}
+
 /**
  * A short English description of a schedule, for listings and logs:
  * `describeSchedule({ every: '5m' })` is "every 5 minutes", `describeSchedule({ hours: 9, days: 'weekdays' })` is "at 09:00 on weekdays".
+ * Bounds come last: "every hour, from 1 Dec 2026 09:00, until the end of 24 Dec 2026".
  * Times are local wall-clock times. Throws `ScheduleError` for an invalid schedule.
  */
 export function describeSchedule(input: ScheduleInput): string {
     const schedule: Schedule = parseSchedule(input);
+    return schedule.kind === 'once' ? describeKind(schedule) : describeKind(schedule) + describeBounds(schedule);
+}
+
+function describeKind(schedule: Schedule): string {
     switch (schedule.kind) {
         case 'once': {
             const w = toWallClock(schedule.at);

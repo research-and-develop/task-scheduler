@@ -105,7 +105,7 @@ describe('parseSchedule', () => {
         [{}, /is empty/],
         [null, /expected an object/],
         ['5m', /expected an object/],
-        [{ every: '5m', hours: 3 }, /interval schedule takes only "every"; remove "hours"/],
+        [{ every: '5m', hours: 3 }, /an interval schedule takes only "every", "from", "until", "times"; remove "hours"/],
         [{ at: '2026-01-01', every: 5 }, /one-off schedule/],
         [{ between: '09:00-10:00', hours: 3 }, /time-window schedule/],
         [{ interval: 5000 }, /remove "interval"/],

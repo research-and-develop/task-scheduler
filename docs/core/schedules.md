@@ -8,8 +8,11 @@ canonical `Schedule`. It is the only place input is read, and it throws a `Sched
 |---|---|---|
 | one-off | `{ at: Date \| string \| number }` | `{ kind: 'once', at }` (epoch ms) |
 | interval | `{ every: '5m' }` | `{ kind: 'interval', everyMs }` |
-| cron | `{ months, daysOfMonth, days, hours, minutes, seconds }` or `{ cron: '…' }` | `{ kind: 'cron', seconds, minutes, hours, daysOfMonth, months, daysOfWeek }` |
+| cron | `{ months, daysOfMonth, days, nth, hours, minutes, seconds }` or `{ cron: '…' }` | `{ kind: 'cron', seconds, minutes, hours, daysOfMonth, months, daysOfWeek }` |
 | window | `{ between: '09:00-11:30', days }` | `{ kind: 'window', startSec, endSec, daysOfWeek }` |
+
+Every kind except one-off also takes [`from`, `until` and `times`](#limited-schedules-from-until-times), which the
+canonical form adds as optional `from`, `until` (epoch ms) and `times`. They are left out when not set.
 
 ## Cron-like fields
 
@@ -128,6 +131,51 @@ Both ends are inclusive. The random source is the scheduler's `random` option; p
 from. A window lying wholly inside a spring-forward gap (`'02:10-02:50'` on the night clocks jump from 02:00 to
 03:00) has no wall-clock time that day. Both ends shift forward like any other time in the gap, so it runs between
 03:10 and 03:50, and `matches()` says false for that run because 03:10–03:50 isn't inside the window by wall time.
+
+## Limited schedules: from, until, times
+
+```ts
+{ every: '1h', from: '2026-12-01T09:00', until: '2026-12-24' }   // hourly from 09:00 on 1 Dec to the end of 24 Dec
+{ cron: '0 9 * * Mon', times: 4 }                                 // the next four Mondays at 09:00
+{ between: '22:00-02:00', days: 'Fri', until: new Date(2027, 0, 1) }
+```
+
+They work on `every`, cron-like, cron-string and window schedules; a one-off `{ at }` rejects them.
+
+| Key | Takes | Meaning |
+|---|---|---|
+| `from` | Date, epoch ms, ISO string | No run before it (inclusive). |
+| `until` | Date, epoch ms, ISO string | No run after it (inclusive). Must not be before `from`. A `until` already in the past is not an error: the task is simply `done`. |
+| `times` | 1 to 1,000,000 | At most this many runs from the schedule. |
+
+**Dates:**
+- An ISO date-time without an offset is local time: `'2026-12-01T09:00'`.
+- **A date-only string is a local day:** `from: '2026-12-01'` is local midnight, and `until: '2026-12-24'` is **the end**
+  of 24 December, local time. `Date.parse` reads a date-only string as UTC midnight instead; `{ at }` keeps that
+  standard reading.
+- Cron and window schedules run on whole seconds, so `from` is rounded up and `until` down to a whole second.
+- A `from` inside a spring-forward gap moves forward with it, like any other time in the gap.
+
+**How each kind uses them:**
+- **`every`:** the first run is at `from`, and later runs count from the end of the previous run. A `from` in the past
+  has no effect.
+- **Cron:** the first matching time at or after `from`.
+- **Window:** windows are cut to `[from, until]` before the random pick, so a window that `until` cuts short still gets
+  a run inside the part that's left.
+
+**What `times` counts:** each time the schedule comes due, including occurrences skipped by `overlap`. Startup
+(`runOnStart`) and manual (`trigger()`) runs don't count. After the last one the task's status is `done` (`running`
+first, while that run is in progress). An `every` task finds out it is done when its last run ends.
+
+**`runOnStart`** ignores `from` and `times`, but respects `until`: once `until` has passed, the startup run is left out.
+
+> **Counted per process until persistence lands (Phase 3).** `times` counts occurrences in memory, like every other
+> runtime state today. A restart counts from 0 again, so a task with `times: 4` restarted after two runs runs four
+> more times. `from` and `until` are fixed instants and aren't affected.
+
+**Previews and `matches()`:** `nextRuns()` counts its own runs, so it shows the limited series; `nextRun()` assumes
+none have happened. `matches()` is false before `from` and after `until`; it can't judge `times`, which needs the
+number of runs so far.
 
 ## Previewing
 

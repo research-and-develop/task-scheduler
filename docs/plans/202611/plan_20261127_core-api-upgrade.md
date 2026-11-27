@@ -691,7 +691,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the package R
    - Tests: tables, an oracle test (a brute-force day walk compared with `nextRunAt` and `matches`), sweep entries, DST
      (`L` in February), and the canonical JSON snapshot.
 3. [x] **Overnight windows (B4).** Tests include the DST suite and sweep entries with `last`.
-4. [ ] **Limited schedules (B5).**
+4. [x] **Limited schedules (B5).**
    - `from`, `until` and `times`; `parseBound`; occurrence counting in the planner; previews; describe.
    - Tests include `from` inside a DST gap and date-only strings in every DST zone.
 5. [ ] **Failure handling (A1–A3).**
@@ -793,3 +793,17 @@ What this round leaves for persistence:
 - **The sweep's once-per-window check** asks every window again with `last` set to its run and requires the next run to
   be at least a day minus the window's length later, which is true only of a different window.
 - **`isOvernight` lives in `next-window.ts`** and is shared by `matches` and `describe`.
+
+**2026-11-27 (M2, step 4):**
+- **`nextWindow` handles the bounds itself as well as through `nextWithinBounds`:** it clamps each window to
+  `[from, until]` before the pick and returns `null` once windows start after `until`, so a search can't run off the end
+  of its 8-day range and throw `NO_NEXT_RUN` for a schedule that has simply ended.
+- **`runOnStart` past `until`:** the startup run is left out, and the task is planned at once (which finds no run and
+  marks it `done`). Without that, an `every` task with `runOnStart` would wait for a startup run that never comes.
+- **`BoundsInput` and `ScheduleBounds` are exported** as the input and canonical types of the bounds; `ScheduleInput`
+  and `Schedule` use them.
+- **The sweep checks with plain conditions and calls `expect` only on failure.** At close to a million checks, `expect`
+  calls took most of the run: the sweep files went from about 25 s to 6 s. A deliberately broken once-per-window rule
+  still fails it.
+- **The status is `done` as soon as the last occurrence fires,** as planned; `statusOf` shows `running` first while that
+  run is in progress. Tests pin both, and the `every` case where `done` arrives when the last run ends.

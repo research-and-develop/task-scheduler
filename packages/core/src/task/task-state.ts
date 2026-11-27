@@ -12,11 +12,16 @@ export interface TaskState {
     runCount: number;
     /** When the most recent scheduled run was due, epoch ms: where the planner's search continues. */
     lastScheduledFor?: number;
+    /**
+     * Times the schedule's timer has fired, for `times`. Occurrences skipped by `overlap` count; startup and
+     * manual runs don't.
+     */
+    occurrences: number;
     /** The most recent finished attempt. */
     lastRun?: RunRecord;
 }
 
 /** The state of a task that has never run. */
 export function initialTaskState(): TaskState {
-    return { paused: false, runCount: 0 };
+    return { paused: false, runCount: 0, occurrences: 0 };
 }

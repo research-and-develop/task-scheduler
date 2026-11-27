@@ -28,6 +28,10 @@ export class Planner {
      * When the timer fires, `every` schedules wait for the run to finish before being planned
      * again (they count from the end of a run); all other kinds are planned again right away,
      * so a slow run doesn't shift them and a tick during a run meets the task's `overlap` rule.
+     *
+     * Each firing counts as an occurrence (for `times`), before the next run is planned. With
+     * `times: n`, the n-th firing leaves the task `done` while that run may still be in progress;
+     * an `every` schedule finds that out when the run ends and it is planned again.
      */
     arm(runtime: TaskRuntime): void {
         const { task } = runtime;
@@ -44,9 +48,9 @@ export class Planner {
         this.disarm(runtime);
 
         const { clock, random } = this.#ctx.options;
-        const last = runtime.state.lastScheduledFor;
+        const { lastScheduledFor: last, occurrences: count } = runtime.state;
         const cursor: ScheduleCursor =
-            last === undefined ? { after: clock.now() } : { after: Math.max(clock.now(), last), last };
+            last === undefined ? { after: clock.now(), count } : { after: Math.max(clock.now(), last), last, count };
 
         let next: number | null;
         try {
@@ -68,6 +72,7 @@ export class Planner {
             runtime.timer = undefined;
             runtime.nextRunAt = undefined;
             runtime.state.lastScheduledFor = at;
+            runtime.state.occurrences++;
             this.#onDue(runtime, at);
             if (schedule.kind !== 'interval') {
                 this.arm(runtime);
