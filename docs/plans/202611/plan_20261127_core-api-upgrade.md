@@ -594,7 +594,7 @@ New read-only fields:
     the store can't read gives `INVALID_ARGUMENT`; the contract suite checks this.
   - **`Store.listRuns(query: StoreQuery): StorePage | Promise<StorePage>`**, with `StorePage = { runs, next? }`. This
     breaks custom stores (0.x) once, and the interface then stays as it is through Phase 3.
-  - **`history()` callers read `.runs`.** The two examples and the README update in the same step.
+  - **`history()` callers read `.runs`.** Every example that calls `history()` and the README update in the same step.
 - **Contract suite:** `test/contracts/store-contract.ts` is a plain function `storeContract({ describe, it, expect },
   createStore)`. It doesn't import vitest, so it stays zero-dependency.
   - `test/store/memory-store.test.ts` runs it now.
