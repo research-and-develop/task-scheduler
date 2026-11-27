@@ -39,3 +39,4 @@ Runnable samples live in [`../examples/`](../examples/), not in markdown, so CI 
 | Date | Plan | Status |
 |---|---|---|
 | 2026-11-27 | [Phase 2, control and reliability](plans/202611/plan_20261127_phase-2-control.md) | done |
+| 2026-11-27 | [Core API upgrade](plans/202611/plan_20261127_core-api-upgrade.md) | draft |
