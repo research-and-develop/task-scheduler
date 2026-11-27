@@ -79,6 +79,10 @@ assert.equal(yearly[0]!.getMonth(), 0);
 const lunch = preview('Random time in a window', { between: '12:00-13:30', days: 'weekdays' });
 assert.ok(lunch.every(d => d.getHours() * 60 + d.getMinutes() >= 12 * 60 && d.getHours() < 14));
 
+// A window may cross midnight. `days` names the day it starts: Friday night into Saturday morning.
+const fridayNight = preview('Random time on Friday night', { between: '22:00-02:00', days: 'Fri' });
+assert.ok(fridayNight.every(d => (d.getDay() === 5 && d.getHours() >= 22) || (d.getDay() === 6 && d.getHours() <= 2)));
+
 // parseSchedule turns any input into the canonical, frozen form. The canonical form is accepted as input too.
 const canonical = parseSchedule({ cron: '0 9 * * Mon-Fri' });
 console.log('Canonical form of "0 9 * * Mon-Fri":', JSON.stringify(canonical));

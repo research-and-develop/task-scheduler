@@ -56,7 +56,7 @@ process.on('SIGTERM', () => scheduler.stop());
 | `{ days: 'Fri', nth: 'last', hours: 17 }` | 17:00 on the last Friday of every month. `nth` takes 1-5, `'last'` or a list, with one weekday in `days`. |
 | `{ months: 'Jan,Jul' }` | Midnight on January 1st and July 1st. |
 | `{ cron: '0 9 * * Mon-Fri' }` | A cron expression: 5 fields, or 6 with seconds first. Macros like `@daily`, `L` in day-of-month and `FRI#3`/`FRI#L` work too. |
-| `{ between: '09:00-11:30', days: 'Mon,Wed,Fri' }` | Once per allowed day, at a random second inside the window (both ends inclusive). |
+| `{ between: '09:00-11:30', days: 'Mon,Wed,Fri' }` | Once per allowed day, at a random second inside the window (both ends inclusive). A window may cross midnight: `'22:00-02:00'` with `days: 'Fri'` is Friday night. |
 | `{ at: '2026-12-31T23:00:00Z' }` | Once. Also takes a `Date` or epoch ms. A time already in the past never runs. |
 
 **Cron-like fields** (`seconds`, `minutes`, `hours`, `daysOfMonth` 1-31, `months` 1-12) take a number, an array of numbers, or a string. A string can use `*`, lists (`0,30`), ranges (`9-17`) and steps (`*/15`, `10-50/10`). `months` also takes names (`'Jan-Mar'`, `'july'`).

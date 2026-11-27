@@ -56,7 +56,10 @@ export type Schedule =
           readonly daysOfWeek: readonly DayOfWeek[];
       }
     | {
-          /** Runs once per window, at a random second between `startSec` and `endSec` (local seconds of day, inclusive). */
+          /**
+           * Runs once per window, at a random second between `startSec` and `endSec` (local seconds of day, inclusive).
+           * `endSec < startSec` means the window ends on the next day; `daysOfWeek` are the days it starts on.
+           */
           readonly kind: 'window';
           readonly startSec: number;
           readonly endSec: number;
@@ -95,7 +98,10 @@ export type ScheduleInput =
      * Day-of-month takes `L` and `L-n`; day-of-week takes `FRI#3` (third Friday) and `FRI#L` (last Friday).
      */
     | { readonly cron: string }
-    /** A random time inside a daily window, e.g. `{ between: '09:00-11:30', days: 'weekdays' }`. */
+    /**
+     * A random time inside a daily window, e.g. `{ between: '09:00-11:30', days: 'weekdays' }`. A window may cross
+     * midnight: `{ between: '22:00-02:00', days: 'Fri' }` is Friday night into Saturday.
+     */
     | { readonly between: string; readonly days?: DaysInput };
 
 /** Where the search for the next run starts. */

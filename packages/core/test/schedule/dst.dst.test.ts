@@ -146,6 +146,26 @@ describe(`DST behaviour in ${zone}`, () => {
         }
     });
 
+    const changes = [
+        ...(spring === undefined ? [] : [{ name: 'spring-forward', day: spring.day, sign: -1 }]),
+        ...(fall === undefined ? [] : [{ name: 'fall-back', day: fall.day, sign: 1 }])
+    ];
+    for (const change of changes) {
+        it(`an overnight window across the ${change.name} change is that much shorter or longer`, () => {
+            const [y, m, d] = change.day;
+            const schedule = parseSchedule({ between: '22:00-04:00' });
+            const after = local(y, m, d - 1, 12);
+            const first = nextRunAt(schedule, { after }, { random: () => 0 })!;
+            const last = nextRunAt(schedule, { after }, { random: () => 0.999999 })!;
+            expect(wall(first)).toBe(wall(local(y, m, d - 1, 22)));
+            expect(wall(last)).toBe(wall(local(y, m, d, 4)));
+            expect(last - first).toBe(6 * 3_600_000 + change.sign * fall!.gapMs);
+            // Once per window: after a run in the early hours, the next one is the following night.
+            const again = nextRunAt(schedule, { after: last, last }, { random: () => 0 })!;
+            expect(wall(again)).toBe(wall(local(y, m, d, 22)));
+        });
+    }
+
     it('sweep over 2024: terminates, moves forward, fits, skips nothing', { timeout: 30_000 }, () => {
         const stride = (5 * 3600 + 7 * 60 + 11) * 1000 + 7;
         expect(sweep(local(2024, 1, 1), local(2024, 12, 31), stride).checks).toBeGreaterThan(10_000);

@@ -87,7 +87,10 @@ describe('parseSchedule', () => {
         expect(() => parseSchedule({ ...cron, daysOfMonth: [31], months: [2] })).toThrow(/never occurs/);
         // 1 January on a Monday: 2035, then 2046. Too rare to find within the search horizon.
         expect(() => parseSchedule({ ...cron, daysOfMonth: [1], daysOfWeek: [1] })).toThrow(/once every 11 years/);
-        expect(() => parseSchedule({ kind: 'window', startSec: 10, endSec: 5, daysOfWeek: [1] })).toThrow(/endSec/);
+        // An end before the start is an overnight window.
+        const overnight = { kind: 'window', startSec: 79_200, endSec: 7200, daysOfWeek: [5] } as const;
+        expect(parseSchedule(overnight)).toEqual(overnight);
+        expect(() => parseSchedule({ ...overnight, endSec: 86_400 })).toThrow(/schedule\.endSec/);
         expect(() => parseSchedule({ kind: 'interval', everyMs: 0 })).toThrow(/at least 1 millisecond/);
         expect(() => parseSchedule({ kind: 'mystery' } as never)).toThrow(/unknown schedule kind/);
     });

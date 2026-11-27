@@ -16,6 +16,7 @@ export const SWEEP_SCHEDULES: readonly ScheduleInput[] = [
     { between: '09:00-11:00', days: 'Mon,Wed' },
     { between: '01:00-03:00' },
     { between: '00:00-23:59:59' },
+    { between: '22:00-02:00', days: 'Fri' }, // crosses midnight
     { daysOfMonth: 31, hours: 6 }, // skips short months
     { daysOfMonth: '1-7', days: 'Mon', hours: 9 }, // first Monday of the month
     { months: 'Mar,Oct', daysOfMonth: '25-31', days: 'Sun', hours: 2, minutes: 30 }, // EU DST Sundays
@@ -67,10 +68,27 @@ function bruteForceFirstMatch(schedule: ReturnType<typeof parseSchedule>, after:
     return null;
 }
 
+type WindowSchedule = Extract<ReturnType<typeof parseSchedule>, { kind: 'window' }>;
+
+/**
+ * Asks a window for its next run after it ran at `at` (`last = at`, as the planner does) and checks the
+ * answer comes from a later window: two runs in different windows are at least a day minus the
+ * window's length apart.
+ */
+function checkOncePerWindow(schedule: WindowSchedule, at: number, random: () => number, near: (a: number, b: number) => boolean): void {
+    const again = nextRunAt(schedule, Object.freeze({ after: at, last: at }), { random }) as number;
+    expect(again).toBeGreaterThan(at);
+    if (near(at, again)) return;
+    const lengthSec = (schedule.endSec - schedule.startSec + 86_400) % 86_400;
+    expect(matches(schedule, again)).toBe(true);
+    expect(again - at, `ran twice in one window: ${new Date(at).toString()}`).toBeGreaterThanOrEqual((86_400 - lengthSec) * 1000);
+}
+
 /**
  * Sweeps many cursor positions over [from, to] and checks, for every schedule:
  * the search terminates, returns an instant strictly after the cursor, that instant fits the
  * schedule, no matching instant was skipped (sampled brute force), and inputs are untouched.
+ * Windows are also asked again with `last` set, to check they run once per window.
  * Near DST transitions the fit and no-skip checks are relaxed: shifted gap times and the
  * deliberate single run of a repeated time are expected there.
  */
@@ -90,7 +108,9 @@ export function sweep(from: number, to: number, stride: number): { checks: numbe
             const at = result as number;
             expect(at).toBeGreaterThan(after);
 
-            const nearTransition = anyBetween(transitions, after - 3 * HOUR, at + 3 * HOUR);
+            const near = (a: number, b: number) => anyBetween(transitions, a - 3 * HOUR, b + 3 * HOUR);
+            const nearTransition = near(after, at);
+            if (schedule.kind === 'window') checkOncePerWindow(schedule, at, random, near);
             if (!nearTransition) {
                 expect(matches(schedule, at), `${JSON.stringify(input)} gave ${new Date(at).toString()}`).toBe(true);
                 if (schedule.kind === 'cron' && sample % 50 === 0) {

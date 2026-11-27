@@ -2,6 +2,7 @@ import { toWallClock } from '../time/calendar.ts';
 import { assertNever } from '../util/invariant.ts';
 import { CRON_RANGES, type CronSchedule } from './cron-fields.ts';
 import { describeCronDays, describeDaysOfWeek, isAll, joinWords, listOf } from './describe-days.ts';
+import { isOvernight } from './next-window.ts';
 import { parseSchedule } from './parse.ts';
 import type { Schedule, ScheduleInput } from './types.ts';
 
@@ -104,9 +105,11 @@ export function describeSchedule(input: ScheduleInput): string {
             return every(schedule.everyMs);
         case 'window': {
             const withSeconds = schedule.startSec % 60 !== 0 || schedule.endSec % 60 !== 0;
-            const window = `between ${timeOfDay(schedule.startSec, withSeconds)} and ${timeOfDay(schedule.endSec, withSeconds)}`;
+            const nextDay = isOvernight(schedule) ? ' the next day' : '';
+            const window = `between ${timeOfDay(schedule.startSec, withSeconds)} and ${timeOfDay(schedule.endSec, withSeconds)}${nextDay}`;
             const days = describeDaysOfWeek(schedule.daysOfWeek);
-            return days === '' ? `once a day ${window}` : `once ${window} ${days}`;
+            if (days === '') return `once a day ${window}`;
+            return nextDay === '' ? `once ${window} ${days}` : `once ${window}, starting ${days}`;
         }
         case 'cron':
             return describeCron(schedule);

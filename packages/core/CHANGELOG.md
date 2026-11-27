@@ -41,6 +41,8 @@ First release of the TypeScript rewrite.
   because Quartz numbers Sunday 1.
 - `describeSchedule` says "on the last day of the month" and "on the last Friday of the month".
 - `NthInput` type.
+- Windows that cross midnight: `{ between: '22:00-02:00', days: 'Fri' }` is Friday night into Saturday. `days` names the
+  day the window starts. Before, such a window was rejected.
 
 ### Changed in the core API upgrade
 

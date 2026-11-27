@@ -55,15 +55,10 @@ function parseCanonical(input: Schedule, path: string): Schedule {
                 }
                 return value;
             };
-            const startSec = inDay(input.startSec, 'startSec');
-            const endSec = inDay(input.endSec, 'endSec');
-            if (endSec < startSec) {
-                invalid(path, 'endSec must not be before startSec');
-            }
             return freezeSchedule({
                 kind: 'window',
-                startSec,
-                endSec,
+                startSec: inDay(input.startSec, 'startSec'),
+                endSec: inDay(input.endSec, 'endSec'),
                 daysOfWeek: parseDays(input.daysOfWeek as readonly DayOfWeek[], `${path}.daysOfWeek`)
             });
         }

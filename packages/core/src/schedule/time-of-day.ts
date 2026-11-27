@@ -19,7 +19,10 @@ export function parseTimeOfDay(text: string, path: string): number {
     return hours * 3600 + minutes * 60 + seconds;
 }
 
-/** Parses a daily window like `'09:00-11:30'` into inclusive seconds-of-day bounds. */
+/**
+ * Parses a daily window like `'09:00-11:30'` into inclusive seconds-of-day bounds. An end before the start
+ * (`'22:00-02:00'`) means the window ends on the next day.
+ */
 export function parseWindow(text: string, path: string): { startSec: number; endSec: number } {
     if (typeof text !== 'string') {
         throw new ScheduleError(ErrorCode.INVALID_SCHEDULE, `expected a string like "09:00-11:30"`, path);
@@ -32,14 +35,5 @@ export function parseWindow(text: string, path: string): { startSec: number; end
             path
         );
     }
-    const startSec = parseTimeOfDay(parts[0] ?? '', path);
-    const endSec = parseTimeOfDay(parts[1] ?? '', path);
-    if (endSec < startSec) {
-        throw new ScheduleError(
-            ErrorCode.INVALID_SCHEDULE,
-            `window ${JSON.stringify(text)} crosses midnight, which isn't supported yet; split it into two tasks`,
-            path
-        );
-    }
-    return { startSec, endSec };
+    return { startSec: parseTimeOfDay(parts[0] ?? '', path), endSec: parseTimeOfDay(parts[1] ?? '', path) };
 }

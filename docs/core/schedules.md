@@ -115,7 +115,19 @@ The 28-year cycle holds from 1901 to 2099. 2100 isn't a leap year, so `{ daysOfM
 `{ between: '09:00-11:30', days: 'weekdays' }` runs **once per allowed day**, at a random whole second inside the window.
 Both ends are inclusive. The random source is the scheduler's `random` option; pin it in tests.
 
-A window that crosses midnight is rejected; use two tasks for now.
+### Windows that cross midnight
+
+`{ between: '22:00-02:00', days: 'Fri' }` is Friday night into Saturday: `days` names the day the window **starts**.
+
+- An end before the start means the window ends the next day. `'22:00-00:00'` ends at midnight.
+- `24:00` isn't accepted, so a window can't cover a full 24 hours; `'00:00-23:59:59'` is the longest.
+- The canonical form is the same `{ kind: 'window', startSec, endSec, daysOfWeek }`, with `endSec < startSec`.
+- Still at most one run per window: a run at 01:30 on Saturday belongs to Friday's window.
+
+**Daylight saving:** a window that spans a clock change has an hour (in Lord Howe, 30 minutes) less or more to pick
+from. A window lying wholly inside a spring-forward gap (`'02:10-02:50'` on the night clocks jump from 02:00 to
+03:00) has no wall-clock time that day. Both ends shift forward like any other time in the gap, so it runs between
+03:10 and 03:50, and `matches()` says false for that run because 03:10–03:50 isn't inside the window by wall time.
 
 ## Previewing
 

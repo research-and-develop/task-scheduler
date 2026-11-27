@@ -23,10 +23,15 @@ describe('parseWindow', () => {
         expect(parseWindow('10:30 - 10:30', 'p')).toEqual({ startSec: 37_800, endSec: 37_800 });
     });
 
-    it('rejects malformed windows and windows that cross midnight', () => {
+    it('reads a window that crosses midnight: the end comes before the start', () => {
+        expect(parseWindow('22:00-02:00', 'p')).toEqual({ startSec: 79_200, endSec: 7200 });
+        expect(parseWindow('22:00-00:00', 'p')).toEqual({ startSec: 79_200, endSec: 0 });
+    });
+
+    it('rejects malformed windows', () => {
         expect(() => parseWindow('invalid-format', 'p')).toThrow(ScheduleError);
         expect(() => parseWindow('10:00', 'p')).toThrow(/is not a window/);
-        expect(() => parseWindow('22:00-02:00', 'p')).toThrow(/crosses midnight/);
+        expect(() => parseWindow('22:00-24:00', 'p')).toThrow(/"24:00" is not a time/);
         expect(() => parseWindow(undefined as never, 'p')).toThrow(ScheduleError);
     });
 });
