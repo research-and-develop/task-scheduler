@@ -96,3 +96,36 @@ describe('maxConcurrent', () => {
         expect(() => createScheduler({ maxConcurrent })).toThrow(RangeError);
     });
 });
+
+describe('regression: a retry waiting for a slot', () => {
+    const setup = async () => {
+        const { scheduler, clock } = makeScheduler({ maxConcurrent: 1 });
+        const gate = deferred();
+        const skipped: unknown[] = [];
+        scheduler.on('run:skipped', event => skipped.push(event));
+        scheduler
+            .add({ name: 'a', schedule: { every: '1h' }, retry: { attempts: 3, delay: '1s' }, action: () => { throw new Error('x'); } })
+            .add({ name: 'b', schedule: { every: '1h' }, action: () => gate.promise })
+            .add({ name: 'child', after: 'a', action: () => 1 });
+        await scheduler.start();
+        const result = scheduler.trigger('a');
+        await clock.flush();
+        void scheduler.trigger('b'); // takes the only slot
+        await clock.advance('1500ms'); // a's retry timer fires; the retry waits for the slot
+        expect(scheduler.get('a')?.status).toBe('queued');
+        return { scheduler, gate, skipped, result };
+    };
+
+    it.each(['pause', 'stop'] as const)('ends its sequence with the failed attempt when dropped by %s()', async how => {
+        const { scheduler, gate, skipped, result } = await setup();
+        if (how === 'pause') scheduler.pause('a');
+        else void scheduler.stop();
+        const record = await result;
+        expect(record?.outcome).toBe('failure');
+        expect(record?.attempt).toBe(1);
+        expect(skipped).toEqual(how === 'pause' ? [expect.objectContaining({ task: 'child', reason: 'parent-failed' })] : expect.any(Array));
+        expect(skipped).not.toContainEqual(expect.objectContaining({ task: 'a' }));
+        gate.resolve();
+        await scheduler.stop();
+    });
+});

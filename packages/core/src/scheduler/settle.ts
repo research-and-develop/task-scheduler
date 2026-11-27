@@ -54,6 +54,11 @@ export function abandonRetries(deps: SettleDeps, runtime: TaskRuntime): void {
     }
 }
 
+/** Gives up on a retry that was waiting for a slot (`maxConcurrent`): its sequence ends with the failed attempt. */
+export function abandonWaitingRetry(deps: SettleDeps, runtime: TaskRuntime, run: PendingRun, failed: FinishedRun): void {
+    finishSequence(deps, runtime, run, failed);
+}
+
 function shouldRetry(ctx: SchedulerContext, runtime: TaskRuntime, run: PendingRun, record: RunRecord): boolean {
     const policy = runtime.task.retry;
     return (
@@ -72,7 +77,7 @@ function scheduleRetry(deps: SettleDeps, runtime: TaskRuntime, run: PendingRun, 
     const policy = runtime.task.retry;
     if (policy === undefined) return;
     const at = ctx.options.clock.now() + retryDelayMs(policy, run.attempt, ctx.options.random);
-    const next: PendingRun = { ...run, attempt: run.attempt + 1, scheduledFor: at };
+    const next: PendingRun = { ...run, attempt: run.attempt + 1, scheduledFor: at, previous: finished };
     const retry = {
         next,
         failed: finished,

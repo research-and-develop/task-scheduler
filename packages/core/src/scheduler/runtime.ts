@@ -11,6 +11,8 @@ export interface PendingRun {
     readonly scheduledFor: number;
     readonly parents: readonly ChainLink[];
     readonly attempt: number;
+    /** For a retry: the attempt that failed. It becomes the sequence's result if the retry is dropped before it starts. */
+    readonly previous?: FinishedRun;
     /** Called once when the run sequence ends: with the final attempt's record, or null if it never started. */
     readonly settled?: (record: RunRecord | null) => void;
 }

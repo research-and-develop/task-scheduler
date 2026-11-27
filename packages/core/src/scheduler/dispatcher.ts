@@ -5,7 +5,7 @@ import { runTask, type FinishedRun } from '../run/run-task.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Planner } from './planner.ts';
 import { isBusy, type PendingRun, type TaskRuntime } from './runtime.ts';
-import { abandonRetries, settleRun, type SettleDeps } from './settle.ts';
+import { abandonRetries, abandonWaitingRetry, settleRun, type SettleDeps } from './settle.ts';
 import { Slots } from './slots.ts';
 
 /** More starts than this within one second means something is looping; the task gets disabled. */
@@ -107,7 +107,8 @@ export class Dispatcher {
 
     /**
      * Forgets a task's runs that haven't started: its queue, runs waiting for a slot and pending retries.
-     * With a reason, each dropped run is reported as skipped.
+     * With a reason, each dropped run is reported as skipped. A dropped retry isn't skipped: its sequence
+     * ends with the attempt that failed, whether it was waiting for its timer or for a slot.
      */
     dropPending(runtime: TaskRuntime, reason?: SkipReason): void {
         const waiting = this.#slots.drop(waiter => waiter.runtime === runtime).map(waiter => waiter.run);
@@ -116,7 +117,9 @@ export class Dispatcher {
         // After the queue is empty, so ending a retried sequence can't start a queued run.
         abandonRetries(this.#settle, runtime);
         for (const run of dropped) {
-            if (reason === undefined) {
+            if (run.previous !== undefined) {
+                abandonWaitingRetry(this.#settle, runtime, run, run.previous);
+            } else if (reason === undefined) {
                 run.settled?.(null);
             } else {
                 this.#skip(runtime, run, reason);

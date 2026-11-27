@@ -108,6 +108,8 @@ function cronTimes(s: CronSchedule): { text: string; listed: boolean } {
     };
     field(s.seconds, 'seconds', 'second');
     field(s.minutes, 'minutes', 'minute');
+    // Seconds and minutes are both just 0, so the schedule fires once in each listed hour.
+    const onTheHour = parts.length === 0;
     const hourStep = stepOf(s.hours, 0, 23);
     const [firstHour = 0] = s.hours;
     const lastHour = s.hours.at(-1) ?? 0;
@@ -118,9 +120,13 @@ function cronTimes(s: CronSchedule): { text: string; listed: boolean } {
     } else if (hourStep !== undefined) {
         parts.push(`every ${hourStep} hours`);
     } else if (s.hours.length > 1 && lastHour - firstHour === s.hours.length - 1) {
-        parts.push(`between ${timeOfDay(firstHour * 3600, false)} and ${timeOfDay(lastHour * 3600 + 3599, false)}`);
+        parts.push(
+            onTheHour
+                ? `every hour from ${timeOfDay(firstHour * 3600, false)} to ${timeOfDay(lastHour * 3600, false)}`
+                : `between ${timeOfDay(firstHour * 3600, false)} and ${timeOfDay(lastHour * 3600 + 3599, false)}`
+        );
     } else {
-        parts.push(`during hour ${listOf(s.hours)}`);
+        parts.push(`${onTheHour ? 'at minute 0 ' : ''}during hour ${listOf(s.hours)}`);
     }
     return { text: parts.join(', '), listed: false };
 }

@@ -29,6 +29,11 @@ describe('describeSchedule', () => {
         [{ minutes: 0, hours: '*/6' }, 'at 00:00, 06:00, 12:00 and 18:00 every day'],
         [{ minutes: 0, hours: '*/2' }, 'every 2 hours'],
         [{ minutes: '0,30', hours: '1,5,9,13' }, 'every 30 minutes, during hour 1, 5, 9 and 13'],
+        // Regression: once an hour over a range of hours used to read as "between 09:00 and 17:59".
+        [{ cron: '0 9-17 * * *' }, 'every hour from 09:00 to 17:00'],
+        [{ cron: '0 8-17 * * Mon-Fri' }, 'every hour from 08:00 to 17:00 on weekdays'],
+        [{ minutes: 0, hours: '1,3,4,8,10,12,14' }, 'at minute 0 during hour 1, 3, 4, 8, 10, 12 and 14'],
+        [{ minutes: 30, hours: '9-17' }, 'at minute 30, between 09:00 and 17:59'],
         [{ daysOfMonth: 1 }, 'at 00:00 on day 1 of the month'],
         [{ daysOfMonth: '1,15', hours: 6 }, 'at 06:00 on day 1 and 15 of the month'],
         [{ months: 'Jan' }, 'at 00:00 on day 1 of the month in January'],
