@@ -37,7 +37,7 @@ describe('retries', () => {
 
         expect(child).toHaveBeenCalledTimes(1);
         expect(child.mock.calls[0]![0].input).toBe('ok');
-        const history = await scheduler.history({ task: 'flaky' });
+        const history = (await scheduler.history({ task: 'flaky' })).runs;
         expect(history.map(run => [run.attempt, run.trigger, run.outcome])).toEqual([
             [3, 'startup', 'success'],
             [2, 'startup', 'failure'],
@@ -62,7 +62,7 @@ describe('retries', () => {
         expect(child).not.toHaveBeenCalled();
         expect(skipped).toEqual([{ task: 'child', reason: 'parent-failed', trigger: 'dependency', parentRunIds: ['run-2'] }]);
         await clock.advance('1m');
-        expect(await scheduler.history({ task: 'broken' })).toHaveLength(2);
+        expect((await scheduler.history({ task: 'broken' })).runs).toHaveLength(2);
     });
 
     it('retry timeouts but not cancellations', async () => {

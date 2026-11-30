@@ -67,6 +67,13 @@ First release of the TypeScript rewrite.
   disabled task and emits `task:updated`. In memory only until Phase 3.
 - `TaskPatch` type, `task:updated` event and skip reason `updated`.
 
+**Inspection:**
+- Snapshots show `overlap`, `retry` (in ms), `timeoutMs`, `pauseAfterFailures`, `consecutiveFailures`, `pause`
+  (`{ reason, at }`), `lastSuccess` and `lastFailure`.
+- `describeTrigger(trigger)`: "every 5 minutes", "after load (when it failed)".
+- `history()` filters by several tasks, `trigger`, `since` and `before`, and pages with an opaque cursor.
+- `RetrySettings`, `HistoryPage`, `StoreQuery` and `StorePage` types.
+
 ### Changed in the core API upgrade
 
 - **Schedules that can go more than about 5 years without a run are rejected by `add()`.** One check over a 28-year
@@ -78,6 +85,10 @@ First release of the TypeScript rewrite.
 - **Breaking:** `ctx.chain` entries (`RunSummary`) gain `outcome` and `error`, and with `when: 'failed'` or `'finished'`
   the chain can hold runs that didn't succeed. Code that assumed every entry succeeded must check `outcome`.
 - `TaskTrigger` for dependent tasks gains `when`.
+- **Breaking:** `history(query)` returns a page, `{ runs, next? }`, instead of an array, and rejects a bad query with
+  `INVALID_ARGUMENT`. Read `.runs`.
+- **Breaking:** `Store.listRuns` takes a `StoreQuery` (`tasks` as a list, times in epoch ms, `limit` always set, an
+  opaque `cursor`) and returns a `StorePage`. Custom stores must page by an increasing sequence number.
 
 - **A given-up retry ends its sequence quietly.** When `pause()`, `remove()`, `stop()` or the runaway guard drops a
   pending retry, `trigger()` resolves with the failed attempt, and the task's children neither run nor get a

@@ -15,8 +15,8 @@ describe('dependent tasks (after)', () => {
         const ctx = child.mock.calls[0]![0];
         expect(ctx.input).toBe('Parent Done');
         expect(ctx.run.trigger).toBe('dependency');
-        const [childRun] = await scheduler.history({ task: 'child' });
-        const [parentRun] = await scheduler.history({ task: 'parent' });
+        const [childRun] = (await scheduler.history({ task: 'child' })).runs;
+        const [parentRun] = (await scheduler.history({ task: 'parent' })).runs;
         expect(childRun?.parentRunIds).toEqual([parentRun?.id]);
     });
 

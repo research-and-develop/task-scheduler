@@ -94,7 +94,7 @@ describe('scheduler lifecycle', () => {
         release.resolve();
         await stopped;
         expect(scheduler.state).toBe('stopped');
-        expect((await scheduler.history())[0]?.outcome).toBe('success');
+        expect((await scheduler.history()).runs[0]?.outcome).toBe('success');
 
         await clock.advance('1m');
         expect(run).toHaveBeenCalledTimes(1);
@@ -120,7 +120,7 @@ describe('scheduler lifecycle', () => {
         await clock.advance('1s');
         await stopped;
         expect(signal?.aborted).toBe(true);
-        expect((await scheduler.history())[0]?.outcome).toBe('cancelled');
+        expect((await scheduler.history()).runs[0]?.outcome).toBe('cancelled');
     });
 
     it('stop() takes its own grace period, is idempotent, and works before start', async () => {
@@ -148,6 +148,6 @@ describe('scheduler lifecycle', () => {
     });
 
     it('rejects historyLimit together with a custom store', () => {
-        expect(() => makeScheduler({ historyLimit: 5, store: { recordRun() {}, listRuns: () => [] } })).toThrow(/historyLimit/);
+        expect(() => makeScheduler({ historyLimit: 5, store: { recordRun() {}, listRuns: () => ({ runs: [] }) } })).toThrow(/historyLimit/);
     });
 });

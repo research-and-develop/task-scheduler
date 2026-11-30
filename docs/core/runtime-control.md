@@ -162,9 +162,61 @@ Run ids come from `run:started` events, `ctx.run.id` and history.
 | Status | Meaning |
 |---|---|
 | `disabled` | Switched off after a schedule error or a runaway loop; see `scheduler:error`. |
-| `paused` | `pause()`d. |
+| `paused` | `pause()`d, or paused itself after `pauseAfterFailures` failures; `snapshot.pause.reason` says which. |
 | `running` | An attempt is in progress. |
 | `retrying` | An attempt failed and the next one is waiting. |
 | `queued` | Waiting for a slot (`maxConcurrent`). |
 | `done` | The schedule has no more runs. |
 | `idle` | Waiting for its next run. |
+
+## Snapshots
+
+`get(name)` and `list()` return frozen snapshots. Durations are in milliseconds (the options take `'30s'`-style
+durations; what the scheduler reports is numbers with `Ms`).
+
+| Field | Meaning |
+|---|---|
+| `name`, `group` | The task's identity and label. |
+| `trigger` | What triggers it: `{ kind: 'schedule', schedule, runOnStart }` or `{ kind: 'after', parents, when, fanIn }`. `describeTrigger(trigger)` puts it in words: "every 5 minutes", "after load (when it failed)". |
+| `status` | See *Statuses* above. |
+| `overlap` | The overlap policy. |
+| `retry` | `{ attempts, delayMs, backoff, maxDelayMs, jitter }`, when set. |
+| `timeoutMs`, `pauseAfterFailures` | When set. |
+| `runCount` | Attempts finished, of every outcome. |
+| `consecutiveFailures` | Failed run sequences in a row, as `pauseAfterFailures` counts them. |
+| `pause` | `{ reason: 'user' \| 'failures', at: Date }` while paused. |
+| `nextRunAt` | When the next scheduled run is due. |
+| `lastRun` | The latest finished attempt, of any outcome. |
+| `lastSuccess`, `lastFailure` | The final attempt of the latest run sequence that succeeded, or that didn't. A sequence given up by `pause()`, `remove()`, `stop()` or the runaway guard doesn't set `lastFailure`. |
+
+## History
+
+```ts
+const page = await scheduler.history({ task: ['fetch', 'save'], outcome: 'failure', limit: 50 });
+for (const run of page.runs) console.log(run.task, run.error?.message);
+if (page.next) await scheduler.history({ task: ['fetch', 'save'], outcome: 'failure', cursor: page.next });
+```
+
+`history(query)` returns one page, `{ runs, next? }`, newest first in the order runs were **recorded** (when they
+finished).
+
+| Filter | Meaning |
+|---|---|
+| `task` | A name, or a list of names. An empty list matches nothing. |
+| `outcome` | `'success'`, `'failure'`, `'timeout'` or `'cancelled'`. |
+| `trigger` | `'schedule'`, `'startup'`, `'dependency'` or `'manual'`. |
+| `since` | Runs that **started** at or after this `Date`. |
+| `before` | Runs that **started** before this `Date` (exclusive; not `until`, which is inclusive on schedules). |
+| `limit` | 1 to 1000; default 100. |
+| `cursor` | A previous page's `next`. |
+
+- **Paging:** pass a page's `next` as `cursor` to get the matching runs recorded before it. `next` is present only
+  when there are more; when it's absent, you have them all. Runs recorded meanwhile don't shift the pages you haven't
+  read yet.
+- **The cursor is opaque:** the store makes it and reads it back. Changing filters between pages is allowed and means
+  "older than that point, matching the new filters".
+- **`since` and `before` are filters, not a way to page:** runs are recorded in finishing order, which differs from
+  start order.
+- A bad query, or a cursor the store didn't make, rejects with `INVALID_ARGUMENT`.
+- The default `MemoryStore` keeps the last 100 runs per task (`historyLimit`). A cursor that points at runs it has
+  dropped still works: it means "older than that".

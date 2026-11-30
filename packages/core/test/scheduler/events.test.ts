@@ -59,7 +59,7 @@ describe('events and logging', () => {
         await scheduler.start();
         await clock.advance('1s');
         expect(other).toHaveBeenCalledTimes(1);
-        expect((await scheduler.history())[0]?.outcome).toBe('success');
+        expect((await scheduler.history()).runs[0]?.outcome).toBe('success');
         expect(errors[0]).toMatchObject({ code: ErrorCode.INTERNAL, message: expect.stringMatching(/"run:started" event listener threw/) });
     });
 
@@ -116,7 +116,7 @@ describe('events and logging', () => {
         await scheduler.start();
         await clock.advance('1s');
         expect(order).toEqual(['after log, delivered=true']);
-        expect((await scheduler.history())[0]?.outcome).toBe('success');
+        expect((await scheduler.history()).runs[0]?.outcome).toBe('success');
         expect(errors.some(e => /logger failed/.test(e.message))).toBe(true);
     });
 
@@ -132,7 +132,7 @@ describe('events and logging', () => {
         const { scheduler, clock, errors } = makeScheduler({
             store: {
                 recordRun: () => Promise.reject(new Error('disk full')),
-                listRuns: () => []
+                listRuns: () => ({ runs: [] })
             }
         });
         scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => 1 });

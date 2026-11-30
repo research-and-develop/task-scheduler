@@ -152,8 +152,8 @@ const scheduler = createScheduler({
 - `add(task)`: chainable. Throws on invalid input or a duplicate name.
 - `start()`: checks that every `after` names an existing task and that there are no loops, then starts.
 - `stop({ gracePeriod })`: stops planning, waits for running tasks, then cancels the rest (`outcome: 'cancelled'`). Also available as `await using scheduler = ...`.
-- `get(name)` and `list()`: snapshots with `status` (`idle`, `queued`, `running`, `retrying`, `paused`, `done`, `disabled`), `runCount`, `nextRunAt` and `lastRun`.
-- `history({ task, outcome, limit })`: finished runs, newest first.
+- `get(name)` and `list()`: snapshots with `status` (`idle`, `queued`, `running`, `retrying`, `paused`, `done`, `disabled`), the task's settings, `runCount`, `consecutiveFailures`, `pause`, `nextRunAt`, `lastRun`, `lastSuccess` and `lastFailure`. `describeTrigger(snapshot.trigger)` gives "every 5 minutes" or "after load (when it failed)".
+- `history({ task, outcome, trigger, since, before, limit, cursor })`: one page `{ runs, next? }` of finished runs, newest first. Pass `next` as `cursor` for the page after. More in [docs/core/runtime-control.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/runtime-control.md#history).
 - `on(event, listener)`: returns an unsubscribe function.
 
 **Runtime control** ([docs/core/runtime-control.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/runtime-control.md)):

@@ -37,7 +37,7 @@ describe('update(name, patch)', () => {
         const record = await scheduler.trigger('job');
         const updated = scheduler.update('job', { schedule: { every: '2h' }, timeout: '5s' });
         expect(updated).toMatchObject({ runCount: 1, lastRun: record });
-        expect(await scheduler.history({ task: 'job' })).toHaveLength(1);
+        expect((await scheduler.history({ task: 'job' })).runs).toHaveLength(1);
         await scheduler.trigger('job'); // the second failure in a row: the count was kept
         expect(scheduler.get('job')?.status).toBe('paused');
     });

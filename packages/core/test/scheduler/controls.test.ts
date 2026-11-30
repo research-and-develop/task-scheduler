@@ -172,7 +172,7 @@ describe('remove', () => {
         gate.resolve();
         await clock.flush();
         expect(await running).toMatchObject({ outcome: 'success' });
-        expect(await scheduler.history({ task: 'job' })).toHaveLength(1);
+        expect((await scheduler.history({ task: 'job' })).runs).toHaveLength(1);
         // The name is free again
         scheduler.add({ name: 'job', schedule: { minutes: '*' }, action: () => 1 });
         expect(scheduler.get('job')?.runCount).toBe(0);

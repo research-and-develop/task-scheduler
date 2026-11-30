@@ -50,7 +50,7 @@ console.log('paused:', scheduler.pauseGroup('fetch'));
 console.log(scheduler.list().map(task => `${task.name}: ${task.status}`).join(', '));
 
 await scheduler.stop();
-const [report] = await scheduler.history({ task: 'report' });
+const [report] = (await scheduler.history({ task: 'report' })).runs;
 assert.equal(report?.outcome, 'success');
 assert.equal(report?.parentRunIds?.length, 2);
 console.log('report ran after', report?.parentRunIds);

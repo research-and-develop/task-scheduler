@@ -1,6 +1,6 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { SchedulerEventMap } from '../events/event-map.ts';
-import type { RunQuery, RunRecord } from '../run/types.ts';
+import { parseRunQuery, type HistoryPage, type RunQuery } from '../run/query.ts';
 import { validateGraph } from '../task/graph.ts';
 import { normalizeTask } from '../task/normalize.ts';
 import type { TaskSnapshot } from '../task/snapshot.ts';
@@ -41,8 +41,12 @@ export interface Scheduler extends SchedulerControls, AsyncDisposable {
     settled(options?: SettledOptions): Promise<void>;
     get(name: string): TaskSnapshot | undefined;
     list(): TaskSnapshot[];
-    /** Finished runs from the store, newest first. */
-    history(query?: RunQuery): Promise<RunRecord[]>;
+    /**
+     * Finished runs from the store, newest recorded first, one page at a time (100 by default, at most 1000).
+     * Pass a page's `next` as `cursor` to get the matching runs recorded before it; `next` is absent on the
+     * last page. Rejects with INVALID_ARGUMENT for a bad query or a cursor the store can't read.
+     */
+    history(query?: RunQuery): Promise<HistoryPage>;
     /** Subscribes to an event; returns a function that unsubscribes. */
     on<E extends keyof SchedulerEventMap>(event: E, listener: (...args: SchedulerEventMap[E]) => void): () => void;
 }
@@ -114,8 +118,9 @@ export function createApi({ ctx, lifecycle, controls, activate, stop, settled }:
             return registry.all().map(snapshot);
         },
 
-        async history(query = {}) {
-            return ctx.options.store.listRuns(query);
+        async history(query) {
+            const page = await ctx.options.store.listRuns(parseRunQuery(query));
+            return page.next === undefined ? { runs: [...page.runs] } : { runs: [...page.runs], next: page.next };
         },
 
         on(event, listener) {

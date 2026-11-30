@@ -15,10 +15,10 @@ import {
     MemoryStore,
     type LogEntry,
     type Logger,
-    type RunQuery,
     type RunRecord,
     type SchedulerEvent,
-    type Store
+    type Store,
+    type StoreQuery
 } from '@research-and-develop/task-scheduler';
 import { createFakeClock } from '@research-and-develop/task-scheduler/testing';
 
@@ -39,7 +39,9 @@ class AuditStore implements Store {
         this.lines.push(JSON.stringify(run)); // records are JSON-safe: dates are ISO strings
         return this.#recent.recordRun(run);
     }
-    listRuns(query: RunQuery) {
+    // `history()` checks the query and hands the store its canonical form: tasks as a list, times in ms, a limit,
+    // and the opaque cursor this store made for the previous page.
+    listRuns(query: StoreQuery) {
         return this.#recent.listRuns(query);
     }
 }
@@ -106,6 +108,6 @@ assert.ok(alerts.every(entry => entry.task === 'thermostat' && entry.runId !== u
 
 // The audit trail has every run; queries come from the MemoryStore, which kept the last 3.
 assert.equal(store.lines.length, 5);
-const recent = await store.listRuns({ task: 'thermostat' });
-assert.deepEqual(recent.map(run => run.id), ['run-5', 'run-4', 'run-3']);
+const recent = await store.listRuns({ tasks: ['thermostat'], limit: 10 });
+assert.deepEqual(recent.runs.map(run => run.id), ['run-5', 'run-4', 'run-3']);
 console.log('last audit line:', store.lines.at(-1));

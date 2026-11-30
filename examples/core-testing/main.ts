@@ -51,7 +51,7 @@ assert.ok(ranAt['lunch-check']!.every(d => d.getHours() === 12 || (d.getHours() 
 assert.equal(count('sync'), 1 + (7 * 24) / 6);
 
 // Run ids come from createId, so history is predictable too.
-const [lastStandup] = await scheduler.history({ task: 'standup', limit: 1 });
+const [lastStandup] = (await scheduler.history({ task: 'standup', limit: 1 })).runs;
 assert.match(lastStandup?.id ?? '', /^run-\d+$/);
 assert.equal(lastStandup?.outcome, 'success');
 assert.equal(clock.pendingTimers(), 0, 'stop() disarms every timer');

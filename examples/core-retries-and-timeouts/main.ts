@@ -98,12 +98,12 @@ for (const record of [flaky, disk, validate, slow, cancelled]) {
 await scheduler.stop();
 
 // Every attempt is in the history, newest first, and can be filtered by outcome.
-const attempts = await scheduler.history({ task: 'flaky' });
+const attempts = (await scheduler.history({ task: 'flaky' })).runs;
 assert.deepEqual(attempts.map(run => [run.attempt, run.outcome]), [
     [4, 'success'],
     [3, 'failure'],
     [2, 'failure'],
     [1, 'failure']
 ]);
-const timeouts = await scheduler.history({ outcome: 'timeout' });
+const timeouts = (await scheduler.history({ outcome: 'timeout' })).runs;
 assert.deepEqual(timeouts.map(run => `${run.task}#${run.attempt}`), ['slow-export#2', 'slow-export#1']);

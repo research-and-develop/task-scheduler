@@ -77,7 +77,7 @@ await scheduler.start();
 
 // 1. Only one parent has succeeded, so transform keeps waiting. Then the other one completes the join.
 await scheduler.trigger('orders');
-assert.equal((await scheduler.history({ task: 'transform' })).length, 0);
+assert.equal((await scheduler.history({ task: 'transform' })).runs.length, 0);
 const loaded = next(scheduler, 'load');
 await scheduler.trigger('customers');
 const load = (await loaded) as RunRecord;

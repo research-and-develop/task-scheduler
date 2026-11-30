@@ -719,7 +719,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the package R
      - a change to `runOnStart` only, which re-plans nothing;
      - an update that re-enables a runaway task.
    - Docs: `docs/core/runtime-control.md`.
-8. [ ] **Inspection (D2, D3).**
+8. [x] **Inspection (D2, D3).**
    - Snapshot fields, `describeTrigger`, `RunQuery` filters, `parseRunQuery`, `StoreQuery`, cursor paging
      (`HistoryPage`, `StorePage`), and the store contract including paging.
    - Update the examples and README that use `history()`.
@@ -842,3 +842,14 @@ What this round leaves for persistence:
   plans it when it ends. That covers a manual run in progress while the old timer was still armed.
 - **A patch that sets one trigger kind without clearing the other** gets the leftover-key `INVALID_ARGUMENT` too
   (`{ after: 'x' }` on a scheduled task names `schedule`), not only a leftover `runOnStart` or `when`.
+
+**2026-11-30 (M4, step 8):**
+- **The store contract asserts with `node:assert/strict`** and takes `{ describe, it }`, not `expect`. Node's assert is a
+  built-in, so the contract stays free of test-framework dependencies and can run under any runner when Phase 3
+  exports it.
+- **`MemoryStore` cursors are `m:<seq>`**, read back with a strict pattern; anything else is `INVALID_ARGUMENT`.
+- **`RunQuery` moved to `run/query.ts`** with `HistoryPage`, `StoreQuery` and `parseRunQuery`. `StorePage` lives in
+  `store/store.ts`.
+- **`since` must be strictly before `before`.** Equal values would always give an empty page, so they're rejected.
+- **`lastSuccess` and `lastFailure` are set for every completed sequence,** even one that ends while the task is
+  paused: they record what happened, unlike the failure count, which is a policy input.

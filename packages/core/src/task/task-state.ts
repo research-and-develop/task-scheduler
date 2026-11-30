@@ -32,6 +32,10 @@ export interface TaskState {
     consecutiveFailures: number;
     /** The most recent finished attempt. */
     lastRun?: RunRecord;
+    /** The final attempt of the latest completed sequence that succeeded. */
+    lastSuccess?: RunRecord;
+    /** The final attempt of the latest completed sequence that didn't succeed. Abandoned sequences don't set it. */
+    lastFailure?: RunRecord;
 }
 
 /** The state of a task that has never run. */

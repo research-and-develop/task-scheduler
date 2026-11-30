@@ -133,7 +133,7 @@ How to write one:
 | Constants | CONSTANT_CASE for module-level fixed values | `MAX_TIMER_DELAY`, `RUNAWAY_STARTS_PER_SECOND` |
 | Enum-like values | A `const` object plus a type with the same name. Never a TS `enum` (`erasableSyntaxOnly`). Values in SCREAMING_SNAKE. | `ErrorCode.NO_NEXT_RUN` |
 | Private class state | `#field` / `#method()`, not the `private` keyword | `#inFlight`, `#withinRate()` |
-| Units | Internal numbers carry their unit (`Ms`, `Sec`). Public options take a `DurationInput` and have no suffix. | internal `everyMs`, `startSec`, `timeoutMs`; public `every: '5m'`, `timeout`, `gracePeriod` |
+| Units | Internal numbers carry their unit (`Ms`, `Sec`). Public options (inputs) take a `DurationInput` and have no suffix. What the scheduler reports (records, snapshots) is numbers with `Ms`. | internal `everyMs`, `startSec`; input `every: '5m'`, `timeout`, `gracePeriod`; output `durationMs`, `timeoutMs`, `retry.delayMs` |
 | Timestamps | Internally epoch ms (`number`); `Date` in the public API; ISO strings in JSON records (`RunRecord`) | `scheduledFor: number` → `ctx.run.scheduledFor: Date` → `record.scheduledFor: string` |
 | Events | `area:past-tense-verb` (or a state), lowercase | `run:finished`, `task:scheduled`, `scheduler:error` |
 | Task names (user data) | `^[A-Za-z0-9_.:-]{1,80}$`; the name is the task's identity | `fetch-rates`, `x:update-db` |

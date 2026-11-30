@@ -62,7 +62,7 @@ assert.throws(() => scheduler.remove('billing'), { code: ErrorCode.HAS_DEPENDENT
 scheduler.remove('invoice');
 scheduler.remove('billing');
 assert.equal(scheduler.get('billing'), undefined);
-assert.equal((await scheduler.history({ task: 'billing' })).length, 1, 'history outlives the task');
+assert.equal((await scheduler.history({ task: 'billing' })).runs.length, 1, 'history outlives the task');
 assert.throws(() => scheduler.pause('billing'), { code: ErrorCode.UNKNOWN_TASK });
 
 // Tasks can be added while running. runOnStart then means "run as soon as it's added".
@@ -85,7 +85,7 @@ assert.equal(scheduler.state, 'stopping');
 await clock.advance('10s');
 await stopped;
 assert.equal(scheduler.state, 'stopped');
-const [stuck] = await scheduler.history({ task: 'stuck' });
+const [stuck] = (await scheduler.history({ task: 'stuck' })).runs;
 assert.equal(stuck?.id, stuckRun);
 assert.equal(stuck?.outcome, 'cancelled');
 console.log('runs:', runs, '| stuck run:', stuck?.outcome);

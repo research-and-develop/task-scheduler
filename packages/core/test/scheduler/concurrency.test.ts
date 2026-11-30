@@ -89,7 +89,7 @@ describe('maxConcurrent', () => {
         expect(await waiting).toBeNull();
         await clock.advance('1s');
         await stopped;
-        expect(await scheduler.history({ task: 'job' })).toEqual([]);
+        expect((await scheduler.history({ task: 'job' })).runs).toEqual([]);
     });
 
     it.each([0, -1, 1.5, NaN])('rejects maxConcurrent %d', maxConcurrent => {

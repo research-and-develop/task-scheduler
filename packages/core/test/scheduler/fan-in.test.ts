@@ -28,7 +28,7 @@ describe('fan-in (after: [...])', () => {
         const ctx = report.mock.calls[0]![0];
         expect(ctx.input).toEqual({ rates: 'rates run-1', prices: 'prices run-2' });
         expect(ctx.chain.map(link => link.task)).toEqual(['rates', 'prices']);
-        const [run] = await scheduler.history({ task: 'report' });
+        const [run] = (await scheduler.history({ task: 'report' })).runs;
         expect(run).toMatchObject({ trigger: 'dependency', parentRunIds: ['run-1', 'run-2'] });
     });
 

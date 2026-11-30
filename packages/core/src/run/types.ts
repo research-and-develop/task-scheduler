@@ -71,11 +71,3 @@ export interface RunSummary {
     /** What the action returned; undefined unless `outcome` is `success`. Kept in memory only, never stored. */
     readonly result: unknown;
 }
-
-/** Filters for `scheduler.history()`. Results are newest first. */
-export interface RunQuery {
-    readonly task?: string;
-    readonly outcome?: RunOutcome;
-    /** Default 100. */
-    readonly limit?: number;
-}

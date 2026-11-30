@@ -93,13 +93,23 @@ export function statusOf(runtime: TaskRuntime): TaskStatus {
 
 export function snapshot(runtime: TaskRuntime): TaskSnapshot {
     const { task, state } = runtime;
+    const { retry } = task;
+    const { paused } = state;
     return Object.freeze({
         name: task.name,
         ...(task.group === undefined ? {} : { group: task.group }),
         trigger: task.trigger,
         status: statusOf(runtime),
+        overlap: task.overlap,
+        ...(retry === undefined ? {} : { retry: Object.freeze({ ...retry }) }),
+        ...(task.timeoutMs === undefined ? {} : { timeoutMs: task.timeoutMs }),
+        ...(task.pauseAfterFailures === undefined ? {} : { pauseAfterFailures: task.pauseAfterFailures }),
         runCount: state.runCount,
+        consecutiveFailures: state.consecutiveFailures,
+        ...(paused === undefined ? {} : { pause: Object.freeze({ reason: paused.reason, at: new Date(paused.at) }) }),
         ...(runtime.nextRunAt === undefined ? {} : { nextRunAt: new Date(runtime.nextRunAt) }),
-        ...(state.lastRun === undefined ? {} : { lastRun: state.lastRun })
+        ...(state.lastRun === undefined ? {} : { lastRun: state.lastRun }),
+        ...(state.lastSuccess === undefined ? {} : { lastSuccess: state.lastSuccess }),
+        ...(state.lastFailure === undefined ? {} : { lastFailure: state.lastFailure })
     });
 }

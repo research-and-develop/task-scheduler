@@ -8,6 +8,12 @@ import {
     nextRun,
     nextRuns,
     type ActionContext,
+    describeTrigger,
+    type HistoryPage,
+    type RetrySettings,
+    type Store,
+    type StorePage,
+    type StoreQuery,
     type TaskPatch,
     type TaskSnapshot,
     type SettledOptions,
@@ -169,6 +175,25 @@ scheduler.on('task:updated', (task: TaskSnapshot) => task.name);
 scheduler.update('sync', { name: 'other' });
 // @ts-expect-error: action can't be cleared
 scheduler.update('sync', { action: null });
+
+// Inspection: richer snapshots, describeTrigger, history pages
+const shown = scheduler.get('sync');
+const retrySettings: RetrySettings | undefined = shown?.retry;
+const pauseInfo: { reason: PauseReason; at: Date } | undefined = shown?.pause;
+const streak: number | undefined = shown?.consecutiveFailures;
+const words: string = describeTrigger(shown!.trigger);
+void [retrySettings, pauseInfo, streak, words, shown?.lastSuccess, shown?.lastFailure, shown?.timeoutMs];
+const page: Promise<HistoryPage> = scheduler.history({ task: ['a', 'b'], trigger: 'manual', since: new Date(), limit: 50 });
+void page.then(({ runs, next }) => [runs.length, next]);
+const store: Store = {
+    recordRun() {},
+    listRuns: (query: StoreQuery): StorePage => ({ runs: [], ...(query.limit === 1 ? { next: 'opaque' } : {}) })
+};
+void store;
+// @ts-expect-error: history returns a page, not an array
+void scheduler.history().then(runs => runs.length);
+// @ts-expect-error: since takes a Date
+void scheduler.history({ since: '2026-01-01' });
 const pausedNames: string[] = scheduler.pauseGroup('rates');
 const cancelled: boolean = scheduler.cancel('run-id');
 scheduler.pause('a');

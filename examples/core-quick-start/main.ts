@@ -29,6 +29,6 @@ await scheduler.start();
 await new Promise(resolve => setTimeout(resolve, 1_200));
 await scheduler.stop();
 
-const runs = await scheduler.history({ task: 'save-rates' });
+const runs = (await scheduler.history({ task: 'save-rates' })).runs;
 if (runs.length < 2) throw new Error(`expected save-rates to run at least twice, ran ${runs.length} times`);
 console.log(`save-rates ran ${runs.length} times`);

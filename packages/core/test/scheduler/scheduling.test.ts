@@ -88,7 +88,7 @@ describe('scheduling', () => {
         scheduler.add({ name: 'nine', schedule: { hours: 9 }, action: ctx => ctx.run.scheduledFor.getTime() });
         await scheduler.start();
         await clock.advance('1s');
-        const [run] = await scheduler.history({ task: 'nine' });
+        const [run] = (await scheduler.history({ task: 'nine' })).runs;
         expect(run).toMatchObject({ trigger: 'schedule', scheduledFor: new Date(local(2023, 11, 20, 9)).toISOString(), outcome: 'success' });
     });
 
@@ -115,8 +115,8 @@ describe('scheduling', () => {
         scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => (++n % 2 === 0 ? new Error('even') : n) });
         await scheduler.start();
         await clock.advance('4s');
-        const all = await scheduler.history();
+        const all = (await scheduler.history()).runs;
         expect(all.map(r => r.outcome)).toEqual(['failure', 'success', 'failure', 'success']);
-        expect(await scheduler.history({ outcome: 'failure', limit: 1 })).toHaveLength(1);
+        expect((await scheduler.history({ outcome: 'failure', limit: 1 })).runs).toHaveLength(1);
     });
 });

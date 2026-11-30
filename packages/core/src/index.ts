@@ -20,7 +20,8 @@ export type {
     TaskDefinition,
     TaskTrigger
 } from './task/types.ts';
-export type { TaskSnapshot, TaskStatus } from './task/snapshot.ts';
+export type { RetrySettings, TaskSnapshot, TaskStatus } from './task/snapshot.ts';
+export { describeTrigger } from './task/describe-trigger.ts';
 export type { PauseReason } from './task/task-state.ts';
 
 export { parseSchedule } from './schedule/parse.ts';
@@ -41,7 +42,8 @@ export type {
     ScheduleInput
 } from './schedule/types.ts';
 
-export type { RunError, RunOutcome, RunQuery, RunRecord, RunSummary, RunTrigger } from './run/types.ts';
+export type { RunError, RunOutcome, RunRecord, RunSummary, RunTrigger } from './run/types.ts';
+export type { HistoryPage, RunQuery, StoreQuery } from './run/query.ts';
 export type { RetryInput } from './task/retry.ts';
 export type { RunSkippedEvent, SchedulerEvent, SchedulerEventMap, SkipReason, TaskPausedEvent } from './events/event-map.ts';
 
@@ -56,7 +58,7 @@ export type { ConsoleLoggerOptions, LogEntry, Logger, LogLevel } from './log/log
 
 export { MemoryStore } from './store/memory-store.ts';
 export type { MemoryStoreOptions } from './store/memory-store.ts';
-export type { Store } from './store/store.ts';
+export type { Store, StorePage } from './store/store.ts';
 
 export { ErrorCode, ScheduleError, TaskFailure, TaskSchedulerError } from './errors.ts';
 export type { TaskSchedulerErrorOptions } from './errors.ts';

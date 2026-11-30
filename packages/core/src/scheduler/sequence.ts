@@ -29,8 +29,8 @@ export type SequenceEnd = 'completed' | 'abandoned';
  * first attempt has started. `final` is null when the request ended before any attempt started
  * (or the attempt produced nothing), and then only the caller and the queue are told.
  *
- * The order is fixed: the failure count, children, the caller (`trigger()`), auto-pause,
- * re-planning an `every` schedule, the queue, then `settled()` waiters. Auto-pause comes after the
+ * The order is fixed: bookkeeping (`lastSuccess`/`lastFailure`, the failure count), children, the
+ * caller (`trigger()`), auto-pause, re-planning an `every` schedule, the queue, then `settled()` waiters. Auto-pause comes after the
  * caller has its result and before re-planning, so a task that just paused itself doesn't announce
  * a next run.
  */
@@ -42,6 +42,10 @@ export function endSequence(
     how: SequenceEnd
 ): void {
     const completed = final !== null && how === 'completed';
+    if (completed) {
+        if (final.record.outcome === 'success') runtime.state.lastSuccess = final.record;
+        else runtime.state.lastFailure = final.record;
+    }
     const counted = completed && countSequence(deps.ctx, runtime, final.record);
     if (completed) {
         triggerChildren(deps, runtime, final);
