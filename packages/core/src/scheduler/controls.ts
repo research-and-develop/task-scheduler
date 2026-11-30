@@ -1,5 +1,6 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { RunRecord } from '../run/types.ts';
+import { parseTriggerOptions, type TriggerOptions } from '../task/trigger-options.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Dispatcher } from './dispatcher.ts';
 import type { Lifecycle } from './lifecycle.ts';
@@ -13,9 +14,15 @@ export interface SchedulerControls {
      * Runs a task now (`trigger: 'manual'`), even if it is paused, subject to its `overlap` rule.
      * Resolves with the final attempt's record once the run (and any retries) ends, or `null` if
      * the run was skipped or dropped by `stop()`. Never rejects for a failed run; check `outcome`.
-     * Rejects with UNKNOWN_TASK, or INVALID_STATE if the scheduler isn't running or the task is disabled.
+     *
+     * `options.args` replaces `ctx.args` and `options.input` sets `ctx.input` (tasks with `after`
+     * only), for this run and its retries. A key that is present overrides, even as `undefined`.
+     * `ctx.chain` is empty for manual runs.
+     *
+     * Rejects with UNKNOWN_TASK, INVALID_ARGUMENT for bad options, or INVALID_STATE if the scheduler
+     * isn't running or the task is disabled.
      */
-    trigger(name: string): Promise<RunRecord | null>;
+    trigger(name: string, options?: TriggerOptions): Promise<RunRecord | null>;
     /**
      * Stops a task's automatic runs (schedule, startup, dependency) until `resume()`.
      * A run in progress finishes; queued runs and a pending retry are dropped. Does nothing if the task
@@ -56,7 +63,7 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
     const inGroup = (group: string) => registry.all().filter(runtime => runtime.task.group === group);
 
     return {
-        async trigger(name) {
+        async trigger(name, options) {
             if (!lifecycle.running) {
                 throw new TaskSchedulerError(
                     ErrorCode.INVALID_STATE,
@@ -67,6 +74,7 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
                 );
             }
             const runtime = registry.require(name);
+            const overrides = parseTriggerOptions(options, runtime.task);
             if (runtime.disabled) {
                 throw new TaskSchedulerError(ErrorCode.INVALID_STATE, `task "${name}" is disabled; see scheduler:error`, {
                     task: name
@@ -77,7 +85,8 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
                     trigger: 'manual',
                     scheduledFor: ctx.options.clock.now(),
                     parents: [],
-                    input: undefined,
+                    input: overrides.input?.value,
+                    ...(overrides.args === undefined ? {} : { args: overrides.args }),
                     attempt: 1,
                     settled
                 });
@@ -114,6 +123,7 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
             planner.disarm(runtime);
             dispatcher.dropPending(runtime);
             registry.remove(name);
+            dispatcher.waiters.poke();
             events.emit('task:removed', { task: name });
             ctx.log('info', 'removed', name);
         },

@@ -18,6 +18,8 @@ export const ErrorCode = {
     INVALID_DURATION: 'INVALID_DURATION',
     /** A schedule has no future occurrence within the search horizon. */
     NO_NEXT_RUN: 'NO_NEXT_RUN',
+    /** A scheduler method got a malformed argument, such as unknown `trigger()` options. */
+    INVALID_ARGUMENT: 'INVALID_ARGUMENT',
     /** An operation isn't allowed in the scheduler's current state (e.g. start twice). */
     INVALID_STATE: 'INVALID_STATE',
     /** A task fired far more often than any schedule allows and was disabled. */

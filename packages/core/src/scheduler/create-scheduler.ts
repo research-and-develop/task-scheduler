@@ -8,6 +8,7 @@ import { Lifecycle } from './lifecycle.ts';
 import { resolveOptions, type SchedulerOptions } from './options.ts';
 import { Planner } from './planner.ts';
 import type { TaskRuntime } from './runtime.ts';
+import { abortable, parseSettledOptions, type SettledOptions } from './settled.ts';
 
 export type { Scheduler, StopOptions } from './api.ts';
 
@@ -93,10 +94,22 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
                 }
             }
             lifecycle.toStopped();
+            dispatcher.waiters.releaseAll();
             events.emit('scheduler:stopped');
         })();
         return stopping;
     };
 
-    return createApi({ ctx, lifecycle, controls, activate, stop });
+    const settled = async (settledOptions?: SettledOptions): Promise<void> => {
+        const signal = parseSettledOptions(settledOptions);
+        if (lifecycle.state === 'stopping') {
+            return abortable(stop(), signal);
+        }
+        if (!lifecycle.running) {
+            return abortable(Promise.resolve(), signal);
+        }
+        return dispatcher.waiters.wait(signal);
+    };
+
+    return createApi({ ctx, lifecycle, controls, activate, stop, settled });
 }

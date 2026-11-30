@@ -13,6 +13,8 @@ export interface SettleDeps extends ChildDeps {
     start(runtime: TaskRuntime, run: PendingRun): void;
     /** Pauses a task through the same code as `pause()`. */
     pause(runtime: TaskRuntime, reason: PauseReason): void;
+    /** Tells `settled()` waiters that pending work went down. */
+    poke(): void;
 }
 
 /**
@@ -28,8 +30,9 @@ export type SequenceEnd = 'completed' | 'abandoned';
  * (or the attempt produced nothing), and then only the caller and the queue are told.
  *
  * The order is fixed: the failure count, children, the caller (`trigger()`), auto-pause,
- * re-planning an `every` schedule, the queue. Auto-pause comes after the caller has its result and
- * before re-planning, so a task that just paused itself doesn't announce a next run.
+ * re-planning an `every` schedule, the queue, then `settled()` waiters. Auto-pause comes after the
+ * caller has its result and before re-planning, so a task that just paused itself doesn't announce
+ * a next run.
  */
 export function endSequence(
     deps: SettleDeps,
@@ -59,6 +62,7 @@ export function endSequence(
     }
 
     startQueued(deps, runtime);
+    deps.poke();
 }
 
 /**

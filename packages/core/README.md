@@ -157,7 +157,8 @@ const scheduler = createScheduler({
 - `on(event, listener)`: returns an unsubscribe function.
 
 **Runtime control** ([docs/core/runtime-control.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/runtime-control.md)):
-- `trigger(name)`: run now. Resolves with the final record, or `null` if skipped.
+- `trigger(name, { args?, input? })`: run now, optionally with this run's `ctx.args` or `ctx.input`. Resolves with the final record, or `null` if skipped.
+- `settled({ signal? })`: resolves once nothing is running, queued or waiting to retry. Handy in scripts and tests.
 - `pause(name)` / `resume(name)`, and `pauseGroup(group)` / `resumeGroup(group)`: stop and restart automatic runs. Missed runs are not made up.
 - `remove(name)`: refused while other tasks run after it.
 - `cancel(runId)`: abort a run in progress.

@@ -57,6 +57,12 @@ First release of the TypeScript rewrite.
 - `pauseAfterFailures: n` pauses a task after n failed sequences in a row. `resume()` resets the count after such a pause.
 - `DependencyCondition`, `PauseReason` and `TaskPausedEvent` types.
 
+**Runtime control:**
+- `trigger(name, { args, input })` sets `ctx.args` and `ctx.input` for one manual run and its retries.
+- `settled({ signal })` resolves once no attempt is running and nothing is queued, waiting for a slot or waiting to retry.
+- Error code `INVALID_ARGUMENT` for malformed arguments to scheduler methods.
+- `TriggerOptions` and `SettledOptions` types.
+
 ### Changed in the core API upgrade
 
 - **Schedules that can go more than about 5 years without a run are rejected by `add()`.** One check over a 28-year

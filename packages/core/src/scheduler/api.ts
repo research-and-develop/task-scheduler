@@ -10,6 +10,7 @@ import type { SchedulerContext } from './context.ts';
 import type { SchedulerControls } from './controls.ts';
 import type { Lifecycle, SchedulerState } from './lifecycle.ts';
 import { snapshot, type TaskRuntime } from './runtime.ts';
+import type { SettledOptions } from './settled.ts';
 
 export interface StopOptions {
     /** How long to wait for running tasks before cancelling them. Default: the scheduler's `gracePeriod`. */
@@ -28,6 +29,16 @@ export interface Scheduler extends SchedulerControls, AsyncDisposable {
     start(): Promise<void>;
     /** Stops planning new runs, waits up to the grace period for running ones, then cancels the rest. Safe to call more than once. */
     stop(options?: StopOptions): Promise<void>;
+    /**
+     * Resolves once no work is pending: no attempt running, no run waiting for a slot or in a queue, and no
+     * retry waiting, across all tasks. Children that a finishing run triggers count. Future schedule timers
+     * don't. Handy in tests and scripts: `await scheduler.trigger('a'); await scheduler.settled();`.
+     *
+     * Resolves at once before `start()` and after `stop()`; while stopping, when `stop()` completes.
+     * A retry hours away, or an action that never returns, keeps it waiting: pass `{ signal }` to give up,
+     * which rejects with the signal's reason. Throws INVALID_ARGUMENT for bad options.
+     */
+    settled(options?: SettledOptions): Promise<void>;
     get(name: string): TaskSnapshot | undefined;
     list(): TaskSnapshot[];
     /** Finished runs from the store, newest first. */
@@ -44,10 +55,11 @@ export interface ApiParts {
     /** Starts a task's life on a running scheduler: its startup run and its first planned run. */
     activate(runtime: TaskRuntime): void;
     stop(options?: StopOptions): Promise<void>;
+    settled(options?: SettledOptions): Promise<void>;
 }
 
 /** The public `Scheduler` object: argument checks and state rules, delegating the work to the parts. */
-export function createApi({ ctx, lifecycle, controls, activate, stop }: ApiParts): Scheduler {
+export function createApi({ ctx, lifecycle, controls, activate, stop, settled }: ApiParts): Scheduler {
     const { registry, events } = ctx;
 
     const scheduler: Scheduler = {
@@ -90,6 +102,7 @@ export function createApi({ ctx, lifecycle, controls, activate, stop }: ApiParts
         },
 
         stop,
+        settled,
         ...controls,
 
         get(name) {

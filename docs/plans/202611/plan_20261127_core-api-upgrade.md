@@ -706,7 +706,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the package R
      - stop not being counted;
      - `cancel` being counted;
      - the two `resume()` cases.
-6. [ ] **`trigger` options and `settled()` (C2, C3).**
+6. [x] **`trigger` options and `settled()` (C2, C3).**
    - Introduces `INVALID_ARGUMENT`.
    - Tests for every re-check point, `{ signal }`, stop, pause, and `remove()` with an attempt still running.
    - Docs: `docs/core/runtime-control.md`.
@@ -820,3 +820,13 @@ What this round leaves for persistence:
   and a getter that throws is ignored.
 - **`docs/core/dependencies.md`** takes over the fan-in section from `retries-and-overlap.md`, which links to it and
   gains the `pauseAfterFailures` section.
+
+**2026-11-27 (M3, step 6):**
+- **`settled()` re-checks at every place the plan lists,** and several overlap: `dropPending` ends retries through
+  `endSequence`, which already pokes. Removing one of the duplicates doesn't fail a test. They stay, because the rule
+  "whatever lowers a pending counter pokes" is easier to keep than a proof that a given poke is redundant.
+- **Waiters only resolve while the scheduler is running.** Once `stop()` begins, the ones already waiting are released
+  when it completes, and one asked for while stopping waits for `stop()` itself.
+- **The "nothing pending" rule lives in `settled.ts` (`nothingPending`)**, keeping `dispatcher.ts` under 250 lines.
+- **`settled()` options are checked too:** unknown keys or a `signal` that isn't an `AbortSignal` give
+  `INVALID_ARGUMENT`, like `trigger()` options.

@@ -8,6 +8,7 @@ import { pauseTask } from './pause.ts';
 import { MAX_QUEUED_RUNS, RUNAWAY_STARTS_PER_SECOND, skipMessage, withinRate } from './run-guards.ts';
 import { isBusy, isRetry, type PendingRun, type TaskRuntime } from './runtime.ts';
 import { endSequence } from './sequence.ts';
+import { nothingPending, SettledWaiters } from './settled.ts';
 import { abandonRetries, abandonRetry, settleRun, type SettleDeps } from './settle.ts';
 import { Slots } from './slots.ts';
 
@@ -30,6 +31,8 @@ export class Dispatcher {
     readonly #settle: SettleDeps;
     readonly #inFlight = new Set<Promise<void>>();
     readonly #controllers = new Map<string, { readonly controller: AbortController; readonly task: string }>();
+    /** `settled()` waiters. `#controllers` counts attempts in progress synchronously, a removed task's last one included. */
+    readonly waiters = new SettledWaiters(() => nothingPending(this.#ctx, this.#controllers.size));
 
     constructor(ctx: SchedulerContext, planner: Planner, executor: Executor, maxConcurrent: number) {
         this.#ctx = ctx;
@@ -42,7 +45,8 @@ export class Dispatcher {
             submit: (runtime, run) => this.submit(runtime, run),
             start: (runtime, run) => this.#start(runtime, run),
             skip: (runtime, run, reason) => this.#skip(runtime, run, reason),
-            pause: (runtime, reason) => void pauseTask({ ctx, planner, dispatcher: this }, runtime, reason)
+            pause: (runtime, reason) => void pauseTask({ ctx, planner, dispatcher: this }, runtime, reason),
+            poke: () => this.waiters.poke()
         };
     }
 
@@ -115,6 +119,7 @@ export class Dispatcher {
                 this.#skip(runtime, run, reason);
             }
         }
+        this.waiters.poke();
     }
 
     /** Resolves once no attempts are in progress (including ones that start while waiting). */
@@ -134,6 +139,7 @@ export class Dispatcher {
         const { level, message } = skipMessage(reason, run.trigger);
         this.#ctx.log(level, message, runtime.task.name);
         run.settled?.(null);
+        this.waiters.poke();
     }
 
     /**
@@ -218,6 +224,7 @@ export class Dispatcher {
             }
         } finally {
             this.#slots.release();
+            this.waiters.poke();
         }
     }
 

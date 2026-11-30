@@ -8,6 +8,8 @@ import {
     nextRun,
     nextRuns,
     type ActionContext,
+    type SettledOptions,
+    type TriggerOptions,
     type DependencyCondition,
     type PauseReason,
     type RunError,
@@ -146,6 +148,14 @@ scheduler.add({ name: 'x', after: 'a', when: 'failure', action: () => 1 });
 
 // Runtime control
 const manual: Promise<RunRecord | null> = scheduler.trigger('a');
+void scheduler.trigger('save', { args: { to: 'me' }, input: [1, 2] });
+const overrides: TriggerOptions = { args: undefined };
+const waitOptions: SettledOptions = { signal: AbortSignal.timeout(1000) };
+const allDone: Promise<void> = scheduler.settled(waitOptions);
+void overrides;
+void allDone;
+// @ts-expect-error: settled takes an options object, not a timeout
+void scheduler.settled(1000);
 const pausedNames: string[] = scheduler.pauseGroup('rates');
 const cancelled: boolean = scheduler.cancel('run-id');
 scheduler.pause('a');

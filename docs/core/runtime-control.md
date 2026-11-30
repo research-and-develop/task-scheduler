@@ -2,7 +2,7 @@
 
 All of these are methods on the scheduler. Unknown task names throw `TaskSchedulerError` with code `UNKNOWN_TASK`.
 
-## `trigger(name): Promise<RunRecord | null>`
+## `trigger(name, options?): Promise<RunRecord | null>`
 
 Runs the task now with `trigger: 'manual'`.
 
@@ -12,13 +12,55 @@ Runs the task now with `trigger: 'manual'`.
 - **A failed run** still resolves; check `record.outcome`.
 - **Works while the task is paused,** because pausing stops only automatic runs.
 - **Children** run after a successful manual run, as after any other.
-- **A dependent task triggered on its own** gets `ctx.input === undefined` and an empty `ctx.chain`.
+- **A dependent task triggered on its own** gets `ctx.input === undefined` (unless `input` is given) and an empty
+  `ctx.chain`.
 - **Rejects with `INVALID_STATE`** before `start()`, after `stop()`, and for a `disabled` task.
 
 ```ts
 const record = await scheduler.trigger('fetch-rates');
 if (record?.outcome !== 'success') console.warn('manual run did not succeed', record);
 ```
+
+### Options: `{ args, input }`
+
+```ts
+await scheduler.trigger('report', { args: { to: 'me@example.com' } });  // ctx.args for this run
+await scheduler.trigger('save', { input: rowsFromYesterday });          // replay a dependent task by hand
+```
+
+- **`args`** replaces `ctx.args`; **`input`** sets `ctx.input`. Both apply to this run and its retries, and stay with
+  the run while it waits in a queue.
+- **A key that is present overrides, even with the value `undefined`;** a missing key doesn't (checked with
+  `Object.hasOwn`). Here you choose a value for a single run, so `undefined` is a valid choice.
+- **`input` is only for tasks with `after`.** A scheduled task's `ctx.input` is always `undefined`, so `input` on it
+  is rejected.
+- **Not in history:** run records don't store the overrides, since `args` needn't be JSON-safe.
+- Unknown keys or a non-object reject with `INVALID_ARGUMENT`.
+
+## `settled(options?): Promise<void>`
+
+Resolves once no work is pending anywhere in the scheduler:
+
+- no attempt running (including the last attempt of a task that was removed meanwhile);
+- no run waiting for a slot (`maxConcurrent`) or in a queue (`overlap: 'queue'`);
+- no retry waiting for its timer.
+
+Future schedule timers don't count, and neither do fan-in joins still waiting for a parent. Children that a finishing
+run triggers do count, because they are asked for before the check.
+
+```ts
+await scheduler.trigger('import');
+await scheduler.settled();               // the import's children have finished too
+```
+
+- **Before `start()` and after `stop()`** it resolves at once. **While stopping,** it resolves when `stop()` completes.
+- **`{ signal }`** gives up waiting: the promise rejects with the signal's reason. A retry hours away, or an action
+  that never returns, keeps `settled()` waiting until then, so pass one when that matters:
+  `scheduler.settled({ signal: AbortSignal.timeout(30_000) })`.
+- Bad options reject with `INVALID_ARGUMENT`.
+
+It is named `settled` because `idle` already means two other things: the scheduler state before `start()`, and a
+task's status.
 
 ## `pause(name)` and `resume(name)`
 
