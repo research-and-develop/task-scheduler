@@ -2,136 +2,90 @@
 
 ## 0.1.0 (unreleased)
 
-First release of the TypeScript rewrite.
+The first release: a TypeScript rewrite of the previous JavaScript scheduler, with no runtime dependencies. Moving from
+the old scheduler? See
+[Migrating from the previous scheduler](https://github.com/research-and-develop/task-scheduler/tree/master/packages/core#migrating-from-the-previous-scheduler).
 
-### Added in Phase 2 (control and reliability)
+### Scheduler
 
-**Schedules:**
-- `daysOfMonth` and `months` fields (month names work). All fields must match, including both day fields.
-- Cron strings: `{ cron: '0 9 * * Mon-Fri' }`, 5 or 6 fields, names, and `@hourly` … `@yearly`. A string that restricts both day fields is rejected.
-- Dates that never exist (`{ daysOfMonth: 31, months: 'Feb' }`) are rejected when the task is added.
-- `nextRuns(schedule, count)` and `describeSchedule(schedule)`.
+- `createScheduler()` makes independent instances; there is no singleton.
+- `add()` (chainable), `start()`, `stop({ gracePeriod })` and `Symbol.asyncDispose`.
+- Typed events through `on()`: `scheduler:*`, `task:*` and `run:*`, with listener errors reported as `scheduler:error`.
+- `maxConcurrent` caps how many runs execute at once; runs over the limit wait with status `queued`.
+- `add()` checks every definition and throws `ScheduleError` (with a `path`) or `TaskSchedulerError` (with a `code`).
 
-**Tasks:**
-- `retry: { attempts, delay, backoff, maxDelay, jitter }`. Each attempt is recorded (`RunRecord.attempt`, `ctx.run.attempt`), `run:retrying` is emitted, and children run after the final success.
-- `overlap: 'skip' | 'queue' | 'allow'`.
-- Fan-in: `after: ['a', 'b']` runs once all parents have succeeded. `ctx.input` is then `{ a, b }`.
+### Schedules
 
-**Scheduler:**
-- `maxConcurrent` option. Runs over the limit wait with status `queued`.
-- `trigger()`, `pause()`/`resume()`, `pauseGroup()`/`resumeGroup()`, `remove()`, `cancel(runId)`.
-- New statuses `queued`, `running`, `retrying` and `paused`.
-- Events `task:paused`, `task:resumed`, `task:removed`, `run:retrying`.
-- Error codes `UNKNOWN_TASK` and `HAS_DEPENDENTS`.
+- **Forms:** `{ at }` (one-off), `{ every: '5m' }` (fixed delay after each run), cron-like fields
+  (`days`, `hours`, `minutes`, `seconds`, `daysOfMonth`, `months`), cron strings (`{ cron: '0 9 * * Mon-Fri' }`, 5 or 6
+  fields, `@hourly` … `@yearly`) and random-time windows (`{ between: '22:00-02:00', days: 'Fri' }`, which may cross
+  midnight).
+- **Fields:** lists, ranges, steps and names. Finer fields left out default to 0: `{ hours: 10 }` runs once, at 10:00:00.
+- **Days from the end of the month:** `daysOfMonth: 'L'`, `'L-2'` or `-1`; in cron strings, `L`, `L-n` and `FRI#3` /
+  `FRI#L`.
+- **The nth weekday:** `{ days: 'Fri', nth: 'last' }`, `{ days: 'Tue', nth: [2, 4] }`.
+- **Limits:** `from`, `until` and `times` on every form except `{ at }`.
+- Cron, window and one-off schedules plan their next run when the current one comes due, not when it finishes, so a slow
+  run doesn't shift them.
+- A schedule that can go more than about 5 years without a run, such as 31 February, is rejected when the task is added.
+- Daylight saving: a time that doesn't exist runs at the shifted-forward instant, and a time that occurs twice runs once.
+- **Helpers:** `nextRun()`, `nextRuns()`, `parseSchedule()` and `describeSchedule()` ("every hour from 09:00 to
+  17:00", "on the last Friday of the month").
 
-### Changed in Phase 2
+### Tasks
 
-- Cron, window and one-off schedules plan their next run when the current one comes due, not when it finishes. A slow run no longer shifts them, and a tick during a run follows `overlap`; the default `skip` emits `run:skipped`.
-- `RunRecord.parentRunId` is now `parentRunIds` (a list).
-- `run:skipped` carries `trigger` and `parentRunIds?`, and its `reason` can also be `queue-full` or `paused`.
-- `TaskTrigger` for dependent tasks is `{ kind: 'after', parents, fanIn }`.
+- `args`, `group`, `runOnStart` and `timeout`. A timed-out or stopped run is aborted through `ctx.signal`.
+- `ctx` holds `args`, `input`, `signal`, `task`, `run` (`id`, `attempt`, `trigger`, `scheduledFor`, `startedAt`),
+  `chain` and `log()`.
+- **Outcomes:** a returned value is a success, and a thrown or returned `Error` is a failure. `TaskFailure` carries an
+  `exitCode`, and `retryable: false` on it (or on any error) stops retries.
+- **Retries:** `retry: { attempts, delay, backoff, maxDelay, jitter }`. Each attempt is recorded, and `run:retrying` is
+  emitted.
+- **Overlap:** `overlap: 'skip' | 'queue' | 'allow'` decides what happens when a run comes due while one is running.
+- `pauseAfterFailures: n` pauses a task after n failed run sequences in a row.
 
-### Added in the core API upgrade
+### Dependencies
 
-**Schedules:**
-- Days counted from the end of the month: `daysOfMonth: 'L'` (the last day), `'L-2'`, or negative numbers (`-1`). They
-  mix with ordinary days: `'1,15,L'`, `[1, -1]`.
-- The nth weekday of the month: `{ days: 'Fri', nth: 'last' }`, `{ days: 'Tue', nth: [2, 4] }`. `days` must be one weekday.
-- Cron strings take `L` and `L-n` in day-of-month, and `FRI#3` / `FRI#L` in day-of-week. Numeric `#` forms are rejected,
-  because Quartz numbers Sunday 1.
-- `describeSchedule` says "on the last day of the month" and "on the last Friday of the month".
-- `NthInput` type.
-- Windows that cross midnight: `{ between: '22:00-02:00', days: 'Fri' }` is Friday night into Saturday. `days` names the
-  day the window starts. Before, such a window was rejected.
-- Limited schedules: `from`, `until` and `times` on every form except `{ at }`. A date-only `until` is the end of that
-  local day. `times` counts occurrences in memory until Phase 3 (a restart counts from 0). The canonical form gains
-  optional `from`, `until` and `times`, left out when not set, so existing schedules serialise exactly as before.
-- `describeSchedule` appends the bounds: "every hour, from 1 Dec 2026 09:00, until the end of 24 Dec 2026", "…, 4 times".
-- `BoundsInput` and `ScheduleBounds` types.
+- `after: 'load'` runs a task when `load`'s run sequence ends, with its result as `ctx.input` and the parent runs as
+  `ctx.chain`.
+- **`when`:** `'succeeded'` (the default), `'failed'` (a failure handler that runs once per failed sequence) or
+  `'finished'` (either way).
+- **Fan-in:** `after: ['a', 'b']` runs once every parent has succeeded (or finished) since the task's last run;
+  `ctx.input` is then `{ a, b }`.
+- Unknown parents and loops are rejected, and a dependent task can't also have a schedule.
 
-**Failure handling:**
-- `when: 'succeeded' | 'failed' | 'finished'` on tasks with `after`. `'failed'` runs a failure handler each time a parent's
-  run sequence fails (after retries), without waiting for other parents; `'finished'` runs either way. `ctx.input` is
-  undefined for a parent that didn't succeed.
-- `retryable: false` on `TaskFailure` (or any error) stops retries; the run's `error` records it.
-- `pauseAfterFailures: n` pauses a task after n failed sequences in a row. `resume()` resets the count after such a pause.
-- `DependencyCondition`, `PauseReason` and `TaskPausedEvent` types.
+### Typed tasks
 
-**Runtime control:**
-- `trigger(name, { args, input })` sets `ctx.args` and `ctx.input` for one manual run and its retries.
-- `settled({ signal })` resolves once no attempt is running and nothing is queued, waiting for a slot or waiting to retry.
-- Error code `INVALID_ARGUMENT` for malformed arguments to scheduler methods.
-- `TriggerOptions` and `SettledOptions` types.
-- `update(name, patch)` changes a task in place: `undefined` leaves a key, `null` clears it. A new trigger drops queued
-  runs (`run:skipped`, reason `updated`) and plans again; other changes apply from the next attempt. It re-enables a
-  disabled task and emits `task:updated`. In memory only until Phase 3.
-- `TaskPatch` type, `task:updated` event and skip reason `updated`.
+- `defineTask(definition)` returns the definition as a typed `TaskRef`. `after: ref` types the child's `ctx.input` as
+  the parent's result.
+- Every method that takes a task name also takes a ref, and `trigger(ref, { args, input })` is type-checked.
 
-**Inspection:**
-- Snapshots show `overlap`, `retry` (in ms), `timeoutMs`, `pauseAfterFailures`, `consecutiveFailures`, `pause`
+### Runtime control
+
+- `trigger(name, { args, input })` runs a task now, and resolves with its final attempt.
+- `pause()`, `resume()`, `pauseGroup()`, `resumeGroup()`, `remove()` and `cancel(runId)`.
+- `update(name, patch)` changes a task in place: `undefined` leaves a key, and `null` clears it.
+- `settled()` resolves once nothing is running, queued or waiting to retry.
+
+### Inspection
+
+- `get()` and `list()` return snapshots: status, next run, settings in ms, `consecutiveFailures`, `pause`
   (`{ reason, at }`), `lastSuccess` and `lastFailure`.
-- `describeTrigger(trigger)`: "every 5 minutes", "after load (when it failed)".
-- `history()` filters by several tasks, `trigger`, `since` and `before`, and pages with an opaque cursor.
-- `RetrySettings`, `HistoryPage`, `StoreQuery` and `StorePage` types.
+- `history({ task, outcome, trigger, since, before, limit, cursor })` returns finished runs one page at a time, newest
+  first.
+- `describeTrigger()`: "every 5 minutes", "after load (when it failed)".
+- **Logging:** a per-scheduler structured `Logger` (`consoleLogger`, `silentLogger`), plus `ctx.log()` inside actions.
+- **Stores:** a pluggable `Store` for run history; the default is `MemoryStore`.
 
-**Typed tasks:**
-- `defineTask(definition)` returns the definition as a `TaskRef` carrying its name, result, args and input types.
-  `after: ref` types the child's `ctx.input` (a record for a list, `undefined` for `when: 'failed'`).
-- `after` takes refs as well as names, and `get`, `trigger`, `pause`, `resume`, `remove` and `update` take a ref.
-  `trigger(ref, { args, input })` checks the options' types.
-- `TaskRef`, `TaskName`, `AfterInput` and `InputOf` types.
+### Testing
 
-### Changed in the core API upgrade
+- The `/testing` subpath exports `createFakeClock()` and `seededRandom()`, to run days of schedules in milliseconds.
 
-- **Schedules that can go more than about 5 years without a run are rejected by `add()`.** One check over a 28-year
-  calendar cycle replaces the two special cases (a date that never exists, February 29 on a weekday). It also catches
-  rarer combinations, such as 1 January on a Monday (2035, then 2046), which used to disable the task with `NO_NEXT_RUN`
-  from some start dates.
-- `describeSchedule` reads `{ days: 'Mon', daysOfMonth: '1-7' }` as "on the first Monday of the month".
-- **Breaking:** `task:paused` carries `{ task, reason }`, with reason `'user'` or `'failures'`.
-- **Breaking:** `ctx.chain` entries (`RunSummary`) gain `outcome` and `error`, and with `when: 'failed'` or `'finished'`
-  the chain can hold runs that didn't succeed. Code that assumed every entry succeeded must check `outcome`.
-- `TaskTrigger` for dependent tasks gains `when`.
-- **Breaking:** `history(query)` returns a page, `{ runs, next? }`, instead of an array, and rejects a bad query with
-  `INVALID_ARGUMENT`. Read `.runs`.
-- **Breaking:** `Store.listRuns` takes a `StoreQuery` (`tasks` as a list, times in epoch ms, `limit` always set, an
-  opaque `cursor`) and returns a `StorePage`. Custom stores must page by an increasing sequence number.
+### Known limitations
 
-- **A given-up retry ends its sequence quietly.** When `pause()`, `remove()`, `stop()` or the runaway guard drops a
-  pending retry, `trigger()` resolves with the failed attempt, and the task's children neither run nor get a
-  `parent-failed` skip. Before, they got the skip, even during `stop()`.
-- **`task:paused` comes first.** It is emitted before the `run:skipped` events of the runs that the pause drops.
-
-### Fixed in Phase 2
-
-- A retry that was waiting for a free slot (`maxConcurrent`) and got dropped by `pause()`, `remove()` or `stop()` made
-  `trigger()` resolve with `null` and emitted a stray `run:skipped`. Its sequence now ends with the failed attempt, as for
-  a retry still waiting on its timer.
-- When the runaway guard tripped on a retry, `trigger()` resolved with `null`. It now resolves with the failed attempt.
-- `describeSchedule` said "between 09:00 and 17:59" for once-an-hour schedules such as `{ cron: '0 9-17 * * *' }`. It
-  now says "every hour from 09:00 to 17:00".
-
-### Added
-
-**Scheduler:**
-- `createScheduler()`: independent instances (no singleton).
-- Chainable `add()`, `start()`, `stop()` with a grace period, `get()`, `list()`, `history()`, typed `on()` events, and `Symbol.asyncDispose`.
-
-**Schedules:**
-- `every` (fixed delay; durations like `'5m'`, `'1h30m'`).
-- Cron-like `days/hours/minutes/seconds` with lists, ranges and steps.
-- `between` (random time in a daily window).
-- `at` (one-off).
-
-**Tasks:**
-- Dependent tasks with `after`. They receive the parent's result as `ctx.input`, the full chain as `ctx.chain`, and the run details as `ctx.run`.
-- Per-task `timeout` with an `AbortSignal` (`ctx.signal`); the scheduler stopping also aborts it.
-
-**Supporting APIs:**
-- Structured logging via a per-scheduler `Logger` (`consoleLogger`, `silentLogger`).
-- Run history via a pluggable `Store` (default `MemoryStore`).
-- `nextRun()` and `parseSchedule()` for previewing and validating schedules.
-- `/testing` subpath: `createFakeClock()` and `seededRandom()`.
+- **Everything is kept in memory.** After a restart, history, `times` counts, pauses, `update()` patches and pending
+  fan-ins start over, and missed runs aren't caught up. Persistence is planned for the next release.
+- **Timeouts are cooperative.** An action must watch `ctx.signal`; synchronous CPU-heavy work blocks the scheduler.
 
 ### Fixed (compared with the previous JavaScript scheduler)
 
