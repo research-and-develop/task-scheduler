@@ -74,6 +74,13 @@ First release of the TypeScript rewrite.
 - `history()` filters by several tasks, `trigger`, `since` and `before`, and pages with an opaque cursor.
 - `RetrySettings`, `HistoryPage`, `StoreQuery` and `StorePage` types.
 
+**Typed tasks:**
+- `defineTask(definition)` returns the definition as a `TaskRef` carrying its name, result, args and input types.
+  `after: ref` types the child's `ctx.input` (a record for a list, `undefined` for `when: 'failed'`).
+- `after` takes refs as well as names, and `get`, `trigger`, `pause`, `resume`, `remove` and `update` take a ref.
+  `trigger(ref, { args, input })` checks the options' types.
+- `TaskRef`, `TaskName`, `AfterInput` and `InputOf` types.
+
 ### Changed in the core API upgrade
 
 - **Schedules that can go more than about 5 years without a run are rejected by `add()`.** One check over a 28-year

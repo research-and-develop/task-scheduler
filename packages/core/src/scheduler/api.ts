@@ -3,6 +3,7 @@ import type { SchedulerEventMap } from '../events/event-map.ts';
 import { parseRunQuery, type HistoryPage, type RunQuery } from '../run/query.ts';
 import { validateGraph } from '../task/graph.ts';
 import { normalizeTask } from '../task/normalize.ts';
+import { taskName, type TaskName } from '../task/define.ts';
 import type { TaskSnapshot } from '../task/snapshot.ts';
 import type { TaskDefinition } from '../task/types.ts';
 import type { DurationInput } from '../time/duration.ts';
@@ -39,7 +40,8 @@ export interface Scheduler extends SchedulerControls, AsyncDisposable {
      * which rejects with the signal's reason. Throws INVALID_ARGUMENT for bad options.
      */
     settled(options?: SettledOptions): Promise<void>;
-    get(name: string): TaskSnapshot | undefined;
+    /** The task's snapshot, by name or `TaskRef`, or undefined if there's no such task. */
+    get(task: TaskName): TaskSnapshot | undefined;
     list(): TaskSnapshot[];
     /**
      * Finished runs from the store, newest recorded first, one page at a time (100 by default, at most 1000).
@@ -109,8 +111,8 @@ export function createApi({ ctx, lifecycle, controls, activate, stop, settled }:
         settled,
         ...controls,
 
-        get(name) {
-            const runtime = registry.get(name);
+        get(task) {
+            const runtime = registry.get(taskName(task));
             return runtime === undefined ? undefined : snapshot(runtime);
         },
 

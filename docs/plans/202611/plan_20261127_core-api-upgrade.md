@@ -723,7 +723,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the package R
    - Snapshot fields, `describeTrigger`, `RunQuery` filters, `parseRunQuery`, `StoreQuery`, cursor paging
      (`HistoryPage`, `StorePage`), and the store contract including paging.
    - Update the examples and README that use `history()`.
-9. [ ] **Typed tasks (D1).**
+9. [x] **Typed tasks (D1).**
    - `defineTask`, refs in `after` and in every method, `api.types.ts` (every row of the spike), and a smoke-test check
      of the `.d.ts`.
    - Docs: the typed-tasks section of `dependencies.md`.
@@ -853,3 +853,16 @@ What this round leaves for persistence:
 - **`since` must be strictly before `before`.** Equal values would always give an empty page, so they're rejected.
 - **`lastSuccess` and `lastFailure` are set for every completed sequence,** even one that ends while the task is
   paused: they record what happened, unlike the failure count, which is a policy input.
+
+**2026-11-30 (M4, step 9):**
+- **`ctx.input` is typed `Result | undefined`, not `Result`.** A manual `trigger(save)` without `input` runs with
+  `ctx.input === undefined`, so the type says so; the plan's example comment showed `Rates`.
+- **`action` is declared as a method in the task definition types,** so a `defineTask` result, whose action takes a
+  narrower `ctx`, is assignable to `add()`'s parameter. Inline definitions still get `ctx.input: unknown`.
+- **One signature with a conditional parameter type,** as the spike found: `A` (the `after` type) defaults to `never`,
+  which selects the scheduled shape. `@ts-expect-error` cases cover a schedule plus `after`, `when` without `after`,
+  and a missing action.
+- **Exports beyond `TaskRef`:** `TaskName` (the methods' parameter type), `AfterInput` (`after`'s type) and `InputOf`
+  (the input rule, for users who type actions by hand). Each is part of a public signature.
+- **The smoke test type-checks `defineTask` through the packed `.d.ts`,** including an `@ts-expect-error` on a wrong
+  `input`, so the module-private phantom symbol is known to survive packing.

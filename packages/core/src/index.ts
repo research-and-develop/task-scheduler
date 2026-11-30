@@ -22,6 +22,8 @@ export type {
 } from './task/types.ts';
 export type { RetrySettings, TaskSnapshot, TaskStatus } from './task/snapshot.ts';
 export { describeTrigger } from './task/describe-trigger.ts';
+export { defineTask } from './task/define.ts';
+export type { AfterInput, InputOf, TaskName, TaskRef } from './task/define.ts';
 export type { PauseReason } from './task/task-state.ts';
 
 export { parseSchedule } from './schedule/parse.ts';

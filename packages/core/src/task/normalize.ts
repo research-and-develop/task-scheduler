@@ -1,6 +1,7 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import { parseSchedule } from '../schedule/parse.ts';
 import { parseDuration } from '../time/duration.ts';
+import { taskName } from './define.ts';
 import { parseRetry, type RetryPolicy } from './retry.ts';
 import type { DependencyCondition, NormalizedTask, OverlapPolicy, TaskDefinition, TaskTrigger } from './types.ts';
 
@@ -142,7 +143,8 @@ function parseAfter(after: unknown, when: unknown, name: string): TaskTrigger {
         invalid(`"when" must be one of ${CONDITIONS.map(c => `"${c}"`).join(', ')}, got ${JSON.stringify(when)}`, name);
     }
     const fanIn = Array.isArray(after);
-    const parents: unknown[] = fanIn ? [...after] : [after];
+    // A parent is a name or a ref (any object with a string `name`).
+    const parents: unknown[] = (fanIn ? [...after] : [after]).map(taskName);
     if (parents.length === 0) {
         invalid('"after" must name at least one task', name);
     }

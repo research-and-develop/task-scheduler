@@ -125,6 +125,8 @@ scheduler.add({
 - With `retry`, a failure or timeout is tried again after `delay`, doubling each time (`backoff: 'fixed'` keeps it the same) up to `maxDelay` (default `'1h'`), for at most `attempts` tries in total. Each attempt is its own run record. Cancelled runs are not retried, and neither are errors with `retryable: false` (`new TaskFailure('404', { retryable: false })`).
 - Children run after the final attempt: by default only if it succeeded.
 
+**Typed tasks:** `const load = defineTask({ name: 'load', … })` returns the definition as a typed `TaskRef`. A task with `after: load` gets `ctx.input` typed as `load`'s result, and `trigger(save, { input })` is checked. Every method that takes a task name also takes a ref.
+
 **Dependencies:** `after: 'a'` runs each time `a` succeeds. `when: 'failed'` runs it each time `a` fails instead (a failure handler; use `overlap: 'queue'`), and `when: 'finished'` either way. With `after: ['a', 'b']`, the task runs once every parent has succeeded (or finished) since its last run; `when: 'failed'` doesn't wait for the others. More in [docs/core/dependencies.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/dependencies.md).
 
 **Overlapping runs:** a run that comes due while the task is still busy (running, waiting to retry, or waiting for a slot) follows `overlap`:

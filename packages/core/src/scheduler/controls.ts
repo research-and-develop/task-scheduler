@@ -2,7 +2,8 @@ import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { RunRecord } from '../run/types.ts';
 import type { TaskPatch } from '../task/patch.ts';
 import type { TaskSnapshot } from '../task/snapshot.ts';
-import { parseTriggerOptions, type TriggerOptions } from '../task/trigger-options.ts';
+import { taskName, type TaskName, type TriggerOptionsFor } from '../task/define.ts';
+import { parseTriggerOptions } from '../task/trigger-options.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Dispatcher } from './dispatcher.ts';
 import type { Lifecycle } from './lifecycle.ts';
@@ -23,20 +24,20 @@ export interface SchedulerControls {
      * `ctx.chain` is empty for manual runs.
      *
      * Rejects with UNKNOWN_TASK, INVALID_ARGUMENT for bad options, or INVALID_STATE if the scheduler
-     * isn't running or the task is disabled.
+     * isn't running or the task is disabled. Given a `TaskRef`, the options are typed.
      */
-    trigger(name: string, options?: TriggerOptions): Promise<RunRecord | null>;
+    trigger<T extends TaskName>(task: T, options?: TriggerOptionsFor<T>): Promise<RunRecord | null>;
     /**
      * Stops a task's automatic runs (schedule, startup, dependency) until `resume()`.
      * A run in progress finishes; queued runs and a pending retry are dropped. Does nothing if the task
      * is already paused, including by `pauseAfterFailures`. Throws UNKNOWN_TASK.
      */
-    pause(name: string): void;
+    pause(task: TaskName): void;
     /**
      * Plans the task's next run from now on. Runs missed while paused are not made up. After a pause by
      * `pauseAfterFailures`, the failure count starts again from 0. Throws UNKNOWN_TASK.
      */
-    resume(name: string): void;
+    resume(task: TaskName): void;
     /** Pauses every task in a group. Returns the names of the tasks that were paused by this call. */
     pauseGroup(group: string): string[];
     /** Resumes every task in a group. Returns the names of the tasks that were resumed by this call. */
@@ -45,7 +46,7 @@ export interface SchedulerControls {
      * Removes a task. A run in progress finishes and is recorded; its history stays in the store.
      * Throws UNKNOWN_TASK, or HAS_DEPENDENTS while other tasks run `after` it.
      */
-    remove(name: string): void;
+    remove(task: TaskName): void;
     /** Aborts one run in progress; it ends as `cancelled` and isn't retried. False if no such run is in progress. */
     cancel(runId: string): boolean;
     /**
@@ -65,7 +66,7 @@ export interface SchedulerControls {
      * Throws UNKNOWN_TASK, INVALID_STATE while stopping or stopped, INVALID_ARGUMENT for a malformed patch,
      * INVALID_TASK or ScheduleError for an invalid result, and UNKNOWN_PARENT or DEPENDENCY_CYCLE.
      */
-    update(name: string, patch: TaskPatch): TaskSnapshot;
+    update(task: TaskName, patch: TaskPatch): TaskSnapshot;
 }
 
 export interface ControlDeps {
@@ -84,7 +85,8 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
     const inGroup = (group: string) => registry.all().filter(runtime => runtime.task.group === group);
 
     return {
-        async trigger(name, options) {
+        async trigger(task, options) {
+            const name = taskName(task);
             if (!lifecycle.running) {
                 throw new TaskSchedulerError(
                     ErrorCode.INVALID_STATE,
@@ -114,12 +116,12 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
             });
         },
 
-        pause(name) {
-            pause(registry.require(name));
+        pause(task) {
+            pause(registry.require(taskName(task)));
         },
 
-        resume(name) {
-            resume(registry.require(name));
+        resume(task) {
+            resume(registry.require(taskName(task)));
         },
 
         pauseGroup(group) {
@@ -130,7 +132,8 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
             return inGroup(group).filter(resume).map(runtime => runtime.task.name);
         },
 
-        remove(name) {
+        remove(task) {
+            const name = taskName(task);
             const runtime = registry.require(name);
             const dependents = registry.children(name).map(child => `"${child.task.name}"`);
             if (dependents.length > 0) {
@@ -153,8 +156,8 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
             return dispatcher.cancel(runId);
         },
 
-        update(name, patch) {
-            return updateTask({ ctx, lifecycle, planner, dispatcher }, name, patch);
+        update(task, patch) {
+            return updateTask({ ctx, lifecycle, planner, dispatcher }, taskName(task), patch);
         }
     };
 }

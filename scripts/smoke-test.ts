@@ -58,13 +58,21 @@ console.log('cjs ok');
 `,
 
     'consumer.ts': `
-import { createScheduler, type RunRecord, type TaskDefinition } from '@research-and-develop/task-scheduler';
+import { createScheduler, defineTask, type RunRecord, type TaskDefinition } from '@research-and-develop/task-scheduler';
 import { createFakeClock } from '@research-and-develop/task-scheduler/testing';
 const task: TaskDefinition<{ limit: number }> = {
     name: 'a', schedule: { every: '1s' }, args: { limit: 1 }, action: ctx => ctx.args.limit
 };
 const scheduler = createScheduler({ clock: createFakeClock() }).add(task);
 scheduler.on('run:finished', (run: RunRecord) => run.outcome);
+
+// Typed tasks through the published .d.ts: the ref's phantom types must survive packing.
+const load = defineTask({ name: 'load', schedule: { every: '5m' }, action: async () => ({ usd: 1.1 }) });
+const save = defineTask({ name: 'save', after: load, action: ctx => ctx.input?.usd.toFixed(2) });
+scheduler.add(load).add(save);
+void scheduler.trigger(save, { input: { usd: 2 } });
+// @ts-expect-error: save's input is { usd: number }
+void scheduler.trigger(save, { input: 'not rates' });
 `,
 
     'tsconfig.json': JSON.stringify({

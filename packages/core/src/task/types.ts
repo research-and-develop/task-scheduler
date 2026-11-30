@@ -2,6 +2,7 @@ import type { LogLevel } from '../log/logger.ts';
 import type { RunSummary, RunTrigger } from '../run/types.ts';
 import type { Schedule, ScheduleInput } from '../schedule/types.ts';
 import type { DurationInput } from '../time/duration.ts';
+import type { AfterInput } from './define.ts';
 import type { RetryInput, RetryPolicy } from './retry.ts';
 
 export interface LogInput {
@@ -53,7 +54,11 @@ export type ActionFn<Args = any, Result = unknown> = (ctx: ActionContext<Args>) 
 interface TaskBase<Args, Result> {
     /** Unique identity of the task: 1-80 characters of letters, digits, `_ . : -`. */
     name: string;
-    action: ActionFn<Args, Result>;
+    /**
+     * The work the task does (see `ActionFn`). Declared as a method so a definition from `defineTask`, whose
+     * action takes a more precisely typed `ctx`, can be passed to `add()`.
+     */
+    action(ctx: ActionContext<Args>): Result | Promise<Result>;
     /** Passed to the action as `ctx.args`. */
     args?: Args;
     /** Free-form label for grouping in listings. */
@@ -102,8 +107,8 @@ export interface ScheduledTaskDefinition<Args = any, Result = unknown> extends T
  * `'failed'` runs it when a parent fails, `'finished'` whatever the outcome.
  */
 export interface DependentTaskDefinition<Args = any, Result = unknown> extends TaskBase<Args, Result> {
-    /** Name of the parent task, or several names to wait for all of them. */
-    after: string | readonly string[];
+    /** The parent task, by name or `TaskRef`, or several to wait for all of them. */
+    after: AfterInput;
     /** Which parent outcomes trigger the task. Default `'succeeded'`. */
     when?: DependencyCondition;
     schedule?: never;
