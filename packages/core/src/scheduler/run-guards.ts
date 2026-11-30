@@ -11,7 +11,8 @@ const SKIP_REASONS: Readonly<Record<SkipReason, string>> = {
     overlap: 'the previous run is still in progress',
     'queue-full': `${MAX_QUEUED_RUNS} runs are already queued`,
     paused: 'the task is paused',
-    'parent-failed': 'a parent run did not succeed'
+    'parent-failed': 'a parent run did not succeed',
+    updated: "update() changed the task's trigger"
 };
 
 /** The log line for a skipped run: a warning when work was lost to load, debug when it was expected. */

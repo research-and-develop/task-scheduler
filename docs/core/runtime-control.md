@@ -82,6 +82,56 @@ events of the runs the pause drops.
 `pauseGroup(group)` and `resumeGroup(group)` do the same for every task in a `group`. They return the names of the tasks
 whose state changed.
 
+## `update(name, patch): TaskSnapshot`
+
+Changes a task in place, without removing it, and returns its new snapshot.
+
+```ts
+scheduler.update('sync', { schedule: { every: '5m' }, retry: null });      // null clears an optional key
+scheduler.update('alert', { after: ['load', 'save'] });
+scheduler.update('report', { schedule: null, after: 'load' });            // switch trigger kind
+```
+
+**The patch:**
+- Any key of a task definition except `name`.
+- **A missing key, or `undefined`, leaves it as it is,** so spreading an options object can't remove things by
+  accident. This differs on purpose from `trigger()` options, where a present `undefined` is a value.
+- **`null` clears an optional key:** `retry`, `timeout`, `group`, `args`, `overlap`, `when`, `pauseAfterFailures`,
+  `runOnStart`, and `schedule` or `after` when switching kinds. So `args` can't be set to a literal `null` here.
+- `args` is replaced whole, never deep-merged. `action: null` is rejected.
+- **Switching between `schedule` and `after`** must clear the old kind's keys: `{ schedule: null, after: 'x',
+  runOnStart: null }`, or `{ after: null, when: null, schedule: … }`. Otherwise the error names the leftover key and
+  shows the patch.
+
+**All or nothing.** The result is validated like `add()`, and on a running scheduler the task graph is checked with
+it (unknown parents, loops). If anything throws, nothing changes.
+
+**What happens next depends on what changed:**
+
+| Change | Effect |
+|---|---|
+| The trigger: a different schedule, trigger kind, `after` or `when` | Runs waiting in a queue or for a slot are dropped (`run:skipped`, reason `updated`). Half-collected fan-in is cleared. `times` counts from 0 again. The next run is planned from the new trigger. A retry already waiting stays. |
+| Only the schedule's `from`, `until` or `times` | The next run is planned again. The occurrence count is kept: raising `times` from 4 to 6 after 3 runs gives 3 more. Queued runs stay. |
+| Anything else (`action`, `args`, `timeout`, `retry`, `group`, `overlap`, `runOnStart`, …) | The planned run is left alone, so a window's random pick doesn't move. |
+
+- **Which definition applies:** an attempt uses the definition that is current when it starts (action, timeout);
+  `args` and `input` come with the run. A run in progress keeps its definition. Retry decisions use the `retry`
+  policy current when an attempt ends, and a retry already waiting stays armed.
+- **Planning:** cron, window and one-off schedules are planned again at once, even while the task is busy. An `every`
+  task is planned now if it's free; otherwise when its current run ends, so `every` still counts from the end of a run.
+- **A disabled task is enabled again,** which is how to recover from `NO_NEXT_RUN` or the runaway guard. If the cause is
+  still there, it is disabled again with a fresh `scheduler:error`.
+- **A paused task stays paused** and isn't planned until `resume()`.
+- **Kept:** run count, last run, history and the `pauseAfterFailures` count.
+- **`runOnStart`** applies at the next `start()`; changing it doesn't cause a run.
+- Emits **`task:updated`** with the new snapshot.
+
+**Errors:** `UNKNOWN_TASK`; `INVALID_STATE` while stopping or stopped; `INVALID_ARGUMENT` for a malformed patch;
+`INVALID_TASK` or `ScheduleError` from validation; `UNKNOWN_PARENT` or `DEPENDENCY_CYCLE` from the graph check.
+
+> **In memory only until Phase 3.** `update()` changes the running process. Which definition wins after a restart,
+> the code's or a stored change, is decided with persistence.
+
 ## `remove(name)`
 
 Takes a task out of the scheduler.

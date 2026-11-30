@@ -4,7 +4,7 @@ export const ErrorCode = {
     INVALID_TASK: 'INVALID_TASK',
     /** A task with the same name was already added. */
     DUPLICATE_TASK: 'DUPLICATE_TASK',
-    /** No task with the given name exists (`trigger`, `pause`, `resume`, `remove`). */
+    /** No task with the given name exists (`trigger`, `pause`, `resume`, `remove`, `update`). */
     UNKNOWN_TASK: 'UNKNOWN_TASK',
     /** A task can't be removed while other tasks run `after` it. */
     HAS_DEPENDENTS: 'HAS_DEPENDENTS',
@@ -18,7 +18,7 @@ export const ErrorCode = {
     INVALID_DURATION: 'INVALID_DURATION',
     /** A schedule has no future occurrence within the search horizon. */
     NO_NEXT_RUN: 'NO_NEXT_RUN',
-    /** A scheduler method got a malformed argument, such as unknown `trigger()` options. */
+    /** A scheduler method got a malformed argument: unknown `trigger()` options, a malformed `update()` patch. */
     INVALID_ARGUMENT: 'INVALID_ARGUMENT',
     /** An operation isn't allowed in the scheduler's current state (e.g. start twice). */
     INVALID_STATE: 'INVALID_STATE',

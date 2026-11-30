@@ -62,6 +62,10 @@ First release of the TypeScript rewrite.
 - `settled({ signal })` resolves once no attempt is running and nothing is queued, waiting for a slot or waiting to retry.
 - Error code `INVALID_ARGUMENT` for malformed arguments to scheduler methods.
 - `TriggerOptions` and `SettledOptions` types.
+- `update(name, patch)` changes a task in place: `undefined` leaves a key, `null` clears it. A new trigger drops queued
+  runs (`run:skipped`, reason `updated`) and plans again; other changes apply from the next attempt. It re-enables a
+  disabled task and emits `task:updated`. In memory only until Phase 3.
+- `TaskPatch` type, `task:updated` event and skip reason `updated`.
 
 ### Changed in the core API upgrade
 

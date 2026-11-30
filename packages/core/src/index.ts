@@ -5,6 +5,7 @@ export type { Scheduler, StopOptions } from './scheduler/api.ts';
 export type { SchedulerControls } from './scheduler/controls.ts';
 export type { SettledOptions } from './scheduler/settled.ts';
 export type { TriggerOptions } from './task/trigger-options.ts';
+export type { TaskPatch } from './task/patch.ts';
 export type { SchedulerOptions } from './scheduler/options.ts';
 export type { SchedulerState } from './scheduler/lifecycle.ts';
 

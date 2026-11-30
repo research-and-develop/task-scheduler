@@ -710,7 +710,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the package R
    - Introduces `INVALID_ARGUMENT`.
    - Tests for every re-check point, `{ signal }`, stop, pause, and `remove()` with an attempt still running.
    - Docs: `docs/core/runtime-control.md`.
-7. [ ] **`update()` (C1).**
+7. [x] **`update()` (C1).**
    - One test per bullet in C1. Named regressions for:
      - an update with queued dependency runs;
      - an update of an `every` task while it runs;
@@ -830,3 +830,15 @@ What this round leaves for persistence:
 - **The "nothing pending" rule lives in `settled.ts` (`nothingPending`)**, keeping `dispatcher.ts` under 250 lines.
 - **`settled()` options are checked too:** unknown keys or a `signal` that isn't an `AbortSignal` give
   `INVALID_ARGUMENT`, like `trigger()` options.
+
+**2026-11-27 (M3, step 7):**
+- **The registry keeps each task's raw definition** (a frozen shallow copy) next to the normalized one; `add()` and
+  `replace()` take it, and `update()` merges patches onto it before running `normalizeTask` on the result.
+- **`dropPending` gained `keepRetries`.** A trigger change drops queued runs and slot waiters with reason `updated`,
+  but a retry stays wherever it waits, including one waiting for a slot.
+- **Triggers are compared on their canonical JSON:** the schedule without its bounds, or `after` with `fanIn` and
+  `when`. `runOnStart` is left out, so changing it alone plans nothing again.
+- **An `every` task updated while busy** is disarmed rather than left on its old timer, and the run that keeps it busy
+  plans it when it ends. That covers a manual run in progress while the old timer was still armed.
+- **A patch that sets one trigger kind without clearing the other** gets the leftover-key `INVALID_ARGUMENT` too
+  (`{ after: 'x' }` on a scheduled task names `schedule`), not only a leftover `runOnStart` or `when`.

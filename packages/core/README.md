@@ -160,13 +160,14 @@ const scheduler = createScheduler({
 - `trigger(name, { args?, input? })`: run now, optionally with this run's `ctx.args` or `ctx.input`. Resolves with the final record, or `null` if skipped.
 - `settled({ signal? })`: resolves once nothing is running, queued or waiting to retry. Handy in scripts and tests.
 - `pause(name)` / `resume(name)`, and `pauseGroup(group)` / `resumeGroup(group)`: stop and restart automatic runs. Missed runs are not made up.
+- `update(name, patch)`: change a task in place (`{ schedule: { every: '5m' }, retry: null }`); `null` clears a key. Re-plans only when the trigger changes. In memory only until Phase 3.
 - `remove(name)`: refused while other tasks run after it.
 - `cancel(runId)`: abort a run in progress.
 
 **Events:**
 - `scheduler:started`, `scheduler:stopping`, `scheduler:stopped`
 - `scheduler:error`: problems outside a run, such as a logger, store or listener that failed.
-- `task:added`, `task:scheduled`, `task:paused` (`{ task, reason }`: `'user'` or `'failures'`), `task:resumed`, `task:removed`
+- `task:added`, `task:updated`, `task:scheduled`, `task:paused` (`{ task, reason }`: `'user'` or `'failures'`), `task:resumed`, `task:removed`
 - `run:started`, `run:finished`, `run:retrying`, `run:skipped` (with a `reason`), `run:log`
 
 Run records are JSON-safe.

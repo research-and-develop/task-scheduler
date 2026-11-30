@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeTask } from '../../src/task/normalize.ts';
+import type { TaskDefinition } from '../../src/task/types.ts';
 import { initialTaskState } from '../../src/task/task-state.ts';
 import { TaskRegistry } from '../../src/scheduler/registry.ts';
 import { RUNAWAY_STARTS_PER_SECOND } from '../../src/scheduler/run-guards.ts';
@@ -114,17 +115,24 @@ describe('regressions found while building the core API upgrade', () => {
     });
 });
 
+/** Adds a definition to a registry the way the scheduler does: normalized, plus the raw definition. */
+const add = (registry: TaskRegistry, definition: TaskDefinition) => registry.add(normalizeTask(definition), definition);
+
 describe('TaskRegistry.replace', () => {
-    it('swaps the definition and the graph together, keeping the runtime state', () => {
+    it('swaps the definition, the raw definition and the graph together, keeping the runtime state', () => {
         const registry = new TaskRegistry();
-        registry.add(normalizeTask({ name: 'a', schedule: { every: '1m' }, action: () => 1 }));
-        registry.add(normalizeTask({ name: 'b', schedule: { every: '1m' }, action: () => 1 }));
-        const child = registry.add(normalizeTask({ name: 'c', after: 'a', action: () => 1 }));
+        add(registry, { name: 'a', schedule: { every: '1m' }, action: () => 1 });
+        add(registry, { name: 'b', schedule: { every: '1m' }, action: () => 1 });
+        const child = add(registry, { name: 'c', after: 'a', action: () => 1 });
         child.state.runCount = 3;
         expect(registry.children('a').map(runtime => runtime.task.name)).toEqual(['c']);
 
-        const replaced = registry.replace(normalizeTask({ name: 'c', after: 'b', action: () => 2 }));
+        const definition: TaskDefinition = { name: 'c', after: 'b', action: () => 2 };
+        const replaced = registry.replace(normalizeTask(definition), definition);
         expect(replaced).toBe(child);
+        expect(registry.raw('c')).toEqual(definition);
+        expect(registry.raw('c')).not.toBe(definition);
+        expect(Object.isFrozen(registry.raw('c'))).toBe(true);
         expect(child.state.runCount).toBe(3);
         expect(registry.children('a')).toEqual([]);
         expect(registry.children('b')).toEqual([child]);
@@ -133,7 +141,8 @@ describe('TaskRegistry.replace', () => {
 
     it('throws UNKNOWN_TASK for a task that was never added', () => {
         const registry = new TaskRegistry();
-        expect(() => registry.replace(normalizeTask({ name: 'x', schedule: { every: '1m' }, action: () => 1 }))).toThrow(
+        const definition: TaskDefinition = { name: 'x', schedule: { every: '1m' }, action: () => 1 };
+        expect(() => registry.replace(normalizeTask(definition), definition)).toThrow(
             expect.objectContaining({ code: 'UNKNOWN_TASK' })
         );
     });

@@ -1,5 +1,7 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { RunRecord } from '../run/types.ts';
+import type { TaskPatch } from '../task/patch.ts';
+import type { TaskSnapshot } from '../task/snapshot.ts';
 import { parseTriggerOptions, type TriggerOptions } from '../task/trigger-options.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Dispatcher } from './dispatcher.ts';
@@ -7,6 +9,7 @@ import type { Lifecycle } from './lifecycle.ts';
 import { pauseTask, resumeTask } from './pause.ts';
 import type { Planner } from './planner.ts';
 import type { TaskRuntime } from './runtime.ts';
+import { updateTask } from './update.ts';
 
 /** Runtime control of tasks. Part of the `Scheduler` interface. */
 export interface SchedulerControls {
@@ -45,6 +48,24 @@ export interface SchedulerControls {
     remove(name: string): void;
     /** Aborts one run in progress; it ends as `cancelled` and isn't retried. False if no such run is in progress. */
     cancel(runId: string): boolean;
+    /**
+     * Changes a task in place and returns its new snapshot. A missing or `undefined` key leaves that part
+     * as it is; `null` clears an optional key. The result is validated like `add()` (and the task graph
+     * with it); if anything is wrong, nothing changes.
+     *
+     * - A new schedule, `after` or `when` drops runs waiting in a queue or for a slot (`run:skipped`,
+     *   reason `updated`), clears half-collected fan-in, counts `times` from 0 again, and plans the next run.
+     *   A retry already waiting stays. A change to `from`, `until` or `times` only plans again, keeping the count.
+     * - Anything else (action, args, timeout, retry, ...) leaves the planned run alone and applies from the
+     *   next attempt; a run in progress keeps its definition.
+     * - A disabled task is enabled again. A paused task stays paused. Run counts, history and the failure
+     *   count are kept. `runOnStart` applies at the next `start()`.
+     *
+     * Emits `task:updated`. Changes last for this process only, until Phase 3 adds persistence.
+     * Throws UNKNOWN_TASK, INVALID_STATE while stopping or stopped, INVALID_ARGUMENT for a malformed patch,
+     * INVALID_TASK or ScheduleError for an invalid result, and UNKNOWN_PARENT or DEPENDENCY_CYCLE.
+     */
+    update(name: string, patch: TaskPatch): TaskSnapshot;
 }
 
 export interface ControlDeps {
@@ -130,6 +151,10 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
 
         cancel(runId) {
             return dispatcher.cancel(runId);
+        },
+
+        update(name, patch) {
+            return updateTask({ ctx, lifecycle, planner, dispatcher }, name, patch);
         }
     };
 }

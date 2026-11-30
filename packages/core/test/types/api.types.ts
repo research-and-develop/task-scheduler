@@ -8,6 +8,8 @@ import {
     nextRun,
     nextRuns,
     type ActionContext,
+    type TaskPatch,
+    type TaskSnapshot,
     type SettledOptions,
     type TriggerOptions,
     type DependencyCondition,
@@ -156,13 +158,24 @@ void overrides;
 void allDone;
 // @ts-expect-error: settled takes an options object, not a timeout
 void scheduler.settled(1000);
+
+// update(): undefined leaves a key, null clears it
+const snapshotAfter: TaskSnapshot = scheduler.update('sync', { schedule: { every: '5m' }, retry: null, timeout: undefined });
+const patch: TaskPatch = { schedule: null, after: ['a', 'b'], when: 'finished', runOnStart: null };
+void snapshotAfter;
+void scheduler.update('report', patch);
+scheduler.on('task:updated', (task: TaskSnapshot) => task.name);
+// @ts-expect-error: a task's name can't change
+scheduler.update('sync', { name: 'other' });
+// @ts-expect-error: action can't be cleared
+scheduler.update('sync', { action: null });
 const pausedNames: string[] = scheduler.pauseGroup('rates');
 const cancelled: boolean = scheduler.cancel('run-id');
 scheduler.pause('a');
 scheduler.resume('a');
 scheduler.remove('a');
 scheduler.on('run:retrying', event => event.at.getTime() + event.attempt);
-scheduler.on('run:skipped', event => event.reason satisfies 'overlap' | 'queue-full' | 'paused' | 'parent-failed');
+scheduler.on('run:skipped', event => event.reason satisfies 'overlap' | 'queue-full' | 'paused' | 'parent-failed' | 'updated');
 void manual;
 void pausedNames;
 void cancelled;

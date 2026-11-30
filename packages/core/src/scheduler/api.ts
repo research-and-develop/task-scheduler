@@ -81,7 +81,7 @@ export function createApi({ ctx, lifecycle, controls, activate, stop, settled }:
                 // Before start the graph is checked as a whole in start(); afterwards each new task must fit in.
                 validateGraph(new Map(registry.definitions()).set(task.name, task), [task]);
             }
-            const runtime = registry.add(task);
+            const runtime = registry.add(task, definition as TaskDefinition);
             events.emit('task:added', snapshot(runtime));
             if (lifecycle.running) {
                 activate(runtime);

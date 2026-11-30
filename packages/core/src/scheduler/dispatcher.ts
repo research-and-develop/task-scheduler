@@ -105,13 +105,16 @@ export class Dispatcher {
      * Forgets a task's runs that haven't started: its queue, runs waiting for a slot and pending retries.
      * With a reason, each dropped run is reported as skipped. A dropped retry isn't skipped: its sequence
      * ends with the attempt that failed, whether it was waiting for its timer or for a slot.
+     * `keepRetries` (an `update()` of the trigger) leaves retries, wherever they wait, as they are.
      */
-    dropPending(runtime: TaskRuntime, reason?: SkipReason): void {
-        const waiting = this.#slots.drop(waiter => waiter.runtime === runtime).map(waiter => waiter.run);
+    dropPending(runtime: TaskRuntime, reason?: SkipReason, keepRetries = false): void {
+        const waiting = this.#slots
+            .drop(waiter => waiter.runtime === runtime && !(keepRetries && isRetry(waiter.run)))
+            .map(waiter => waiter.run);
         runtime.waiting -= waiting.length;
         const dropped = [...runtime.queue.splice(0), ...waiting];
         // After the queue is empty, so ending a retried sequence can't start a queued run.
-        abandonRetries(this.#settle, runtime);
+        if (!keepRetries) abandonRetries(this.#settle, runtime);
         for (const run of dropped) {
             if (reason === undefined || isRetry(run)) {
                 this.#endUnstarted(runtime, run);

@@ -17,6 +17,8 @@ export interface SchedulerEventMap {
     /** The task stopped running automatically: `pause()` (`user`) or its `pauseAfterFailures` limit (`failures`). */
     'task:paused': [event: TaskPausedEvent];
     'task:resumed': [event: { readonly task: string }];
+    /** `update()` changed the task; this is its new snapshot. */
+    'task:updated': [task: TaskSnapshot];
     /** The task is gone from `list()`. A run still in progress finishes and is recorded. */
     'task:removed': [event: { readonly task: string }];
     /** A task's next run was planned. */
@@ -44,8 +46,9 @@ export interface TaskPausedEvent {
  * - `queue-full`: `overlap: 'queue'` and 100 runs were already waiting.
  * - `paused`: the task is paused (or was paused while this run waited).
  * - `parent-failed`: a parent run in `after` didn't succeed.
+ * - `updated`: `update()` changed the task's trigger while the run waited in a queue or for a slot.
  */
-export type SkipReason = 'overlap' | 'queue-full' | 'paused' | 'parent-failed';
+export type SkipReason = 'overlap' | 'queue-full' | 'paused' | 'parent-failed' | 'updated';
 
 export interface RunSkippedEvent {
     readonly task: string;
