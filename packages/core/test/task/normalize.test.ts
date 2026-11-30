@@ -47,10 +47,18 @@ describe('normalizeTask', () => {
 
     it('normalizes fan-in: a list of parents', () => {
         const task = normalizeTask({ name: 'report', after: ['rates', 'prices'], action });
-        expect(task.trigger).toEqual({ kind: 'after', parents: ['rates', 'prices'], fanIn: true });
+        expect(task.trigger).toEqual({ kind: 'after', parents: ['rates', 'prices'], when: 'succeeded', fanIn: true });
         expect(task.trigger.kind === 'after' && Object.isFrozen(task.trigger.parents)).toBe(true);
         // A one-element list is still fan-in: ctx.input is a record
         expect(normalizeTask({ name: 'r', after: ['rates'], action }).trigger).toMatchObject({ fanIn: true });
+    });
+
+    it('normalizes when and pauseAfterFailures', () => {
+        expect(normalizeTask({ name: 'alert', after: 'load', when: 'failed', action }).trigger).toMatchObject({ when: 'failed' });
+        expect(normalizeTask({ name: 'log', after: ['a', 'b'], when: 'finished', action }).trigger).toMatchObject({ when: 'finished' });
+        expect(normalizeTask({ name: 'sync', schedule: { every: 1 }, pauseAfterFailures: 5, action })).toMatchObject({ pauseAfterFailures: 5 });
+        expect(normalizeTask({ name: 'child', after: 'x', pauseAfterFailures: 1, action })).toMatchObject({ pauseAfterFailures: 1 });
+        expect('pauseAfterFailures' in normalizeTask({ name: 'n', schedule: { every: 1 }, action })).toBe(false);
     });
 
     it('normalizes retry and overlap', () => {
@@ -89,7 +97,13 @@ describe('normalizeTask', () => {
         [{ name: 'a', action, schedule: { every: 1 }, runOnStart: 'yes' }, /"runOnStart" must be true or false/],
         [{ name: 'a', action, schedule: { every: 1 }, timeout: 'soon' }, /timeout/],
         [{ name: 'a', action, schedule: { every: 1 }, timeout: 0 }, /at least 1 millisecond/],
-        [{ name: 'a', action, schedule: { every: 1 }, color: 'red' }, /unknown option "color"/]
+        [{ name: 'a', action, schedule: { every: 1 }, color: 'red' }, /unknown option "color"/],
+        [{ name: 'a', action, schedule: { every: 1 }, when: 'failed' }, /"when" only applies to tasks with "after"/],
+        [{ name: 'a', action, after: 'b', when: 'failure' }, /"when" must be one of "succeeded", "failed", "finished", got "failure"/],
+        [{ name: 'a', action, schedule: { every: 1 }, pauseAfterFailures: 0 }, /"pauseAfterFailures" must be a whole number from 1 to 1000, got 0/],
+        [{ name: 'a', action, schedule: { every: 1 }, pauseAfterFailures: 1001 }, /got 1001/],
+        [{ name: 'a', action, schedule: { every: 1 }, pauseAfterFailures: 2.5 }, /got 2.5/],
+        [{ name: 'a', action, after: 'b', pauseAfterFailures: '3' }, /got "3"/]
     ])('rejects %j', (definition, message) => {
         rejects(definition, message);
     });

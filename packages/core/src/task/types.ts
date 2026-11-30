@@ -16,7 +16,8 @@ export interface ActionContext<Args = unknown, Input = unknown> {
     readonly args: Args;
     /**
      * What the parent run returned, when this run was triggered by `after`; otherwise undefined.
-     * With `after: ['a', 'b']` it is `{ a: resultOfA, b: resultOfB }`.
+     * With `after: ['a', 'b']` it is `{ a: resultOfA, b: resultOfB }`. A parent that didn't succeed
+     * (`when: 'finished'`) gives undefined; `when: 'failed'` runs always get undefined.
      */
     readonly input: Input | undefined;
     /**
@@ -35,7 +36,8 @@ export interface ActionContext<Args = unknown, Input = unknown> {
     };
     /**
      * The parent runs that led to this one, nearest first: the direct parents in `after` order,
-     * then their own parents, each run once.
+     * then their own parents, each run once. Each has an `outcome`; with `when: 'failed'`,
+     * `chain[0]` is the parent run that failed.
      */
     readonly chain: readonly RunSummary[];
     /** Writes to the scheduler's logger (tagged with this task and run) and emits `run:log`. */
@@ -62,7 +64,21 @@ interface TaskBase<Args, Result> {
     retry?: RetryInput;
     /** What happens when the task is due while it is still busy with a previous run. Default `'skip'`. */
     overlap?: OverlapPolicy;
+    /**
+     * Pause the task after this many failed run sequences in a row (1 to 1000), as if `pause()` were called
+     * (`task:paused` with reason `failures`). A success resets the count; `resume()` does too after such a
+     * pause. Counted per process until Phase 3.
+     */
+    pauseAfterFailures?: number;
 }
+
+/**
+ * When a task with `after` runs, judged when its parent's run sequence ends (after retries):
+ * - `succeeded` (default): each time the parent succeeds; with several parents, once all have succeeded since the last run;
+ * - `failed`: each time any listed parent fails (`failure`, `timeout` or `cancelled`), without waiting for the others;
+ * - `finished`: each time the parent finishes, whatever the outcome; with several parents, once all have finished.
+ */
+export type DependencyCondition = 'succeeded' | 'failed' | 'finished';
 
 /**
  * - `skip`: drop the new run and emit `run:skipped` (reason `overlap`).
@@ -77,15 +93,19 @@ export interface ScheduledTaskDefinition<Args = any, Result = unknown> extends T
     /** Also run once as soon as the scheduler starts. */
     runOnStart?: boolean;
     after?: never;
+    when?: never;
 }
 
 /**
  * A task that runs each time another task finishes successfully, receiving its result as `ctx.input`.
- * With a list, it runs once all listed tasks have succeeded since its last run.
+ * With a list, it runs once all listed tasks have succeeded since its last run. `when` changes that:
+ * `'failed'` runs it when a parent fails, `'finished'` whatever the outcome.
  */
 export interface DependentTaskDefinition<Args = any, Result = unknown> extends TaskBase<Args, Result> {
     /** Name of the parent task, or several names to wait for all of them. */
     after: string | readonly string[];
+    /** Which parent outcomes trigger the task. Default `'succeeded'`. */
+    when?: DependencyCondition;
     schedule?: never;
     runOnStart?: never;
 }
@@ -100,6 +120,7 @@ export type TaskTrigger =
     | {
           readonly kind: 'after';
           readonly parents: readonly string[];
+          readonly when: DependencyCondition;
           /** `after` was a list, so `ctx.input` is a record keyed by parent name. */
           readonly fanIn: boolean;
       };
@@ -113,5 +134,6 @@ export interface NormalizedTask {
     readonly timeoutMs?: number;
     readonly retry?: RetryPolicy;
     readonly overlap: OverlapPolicy;
+    readonly pauseAfterFailures?: number;
     readonly trigger: TaskTrigger;
 }

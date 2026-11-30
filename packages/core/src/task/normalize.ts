@@ -2,7 +2,7 @@ import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import { parseSchedule } from '../schedule/parse.ts';
 import { parseDuration } from '../time/duration.ts';
 import { parseRetry, type RetryPolicy } from './retry.ts';
-import type { NormalizedTask, OverlapPolicy, TaskDefinition, TaskTrigger } from './types.ts';
+import type { DependencyCondition, NormalizedTask, OverlapPolicy, TaskDefinition, TaskTrigger } from './types.ts';
 
 export const TASK_NAME_PATTERN = /^[A-Za-z0-9_.:-]{1,80}$/;
 
@@ -16,9 +16,14 @@ const KNOWN_KEYS = new Set([
     'overlap',
     'schedule',
     'runOnStart',
-    'after'
+    'after',
+    'when',
+    'pauseAfterFailures'
 ]);
 const OVERLAP_POLICIES: readonly OverlapPolicy[] = ['skip', 'queue', 'allow'];
+const CONDITIONS: readonly DependencyCondition[] = ['succeeded', 'failed', 'finished'];
+/** The most failures in a row `pauseAfterFailures` can wait for. */
+export const MAX_PAUSE_AFTER_FAILURES = 1000;
 
 /** Options from the previous API, with what replaced them. */
 const RENAMED_KEYS: Readonly<Record<string, string>> = {
@@ -99,7 +104,17 @@ export function normalizeTask(definition: TaskDefinition): NormalizedTask {
         if (definition.runOnStart !== undefined) {
             invalid('"runOnStart" only applies to tasks with a "schedule"; a task with "after" runs when its parent finishes', name);
         }
-        trigger = parseAfter(definition.after, name);
+        trigger = parseAfter(definition.after, definition.when, name);
+    }
+    if (hasSchedule && definition.when !== undefined) {
+        invalid('"when" only applies to tasks with "after"', name);
+    }
+    const { pauseAfterFailures } = definition;
+    if (
+        pauseAfterFailures !== undefined &&
+        (!Number.isInteger(pauseAfterFailures) || pauseAfterFailures < 1 || pauseAfterFailures > MAX_PAUSE_AFTER_FAILURES)
+    ) {
+        invalid(`"pauseAfterFailures" must be a whole number from 1 to ${MAX_PAUSE_AFTER_FAILURES}, got ${JSON.stringify(pauseAfterFailures)}`, name);
     }
 
     if (definition.overlap !== undefined && !OVERLAP_POLICIES.includes(definition.overlap)) {
@@ -115,13 +130,17 @@ export function normalizeTask(definition: TaskDefinition): NormalizedTask {
         overlap: definition.overlap ?? 'skip',
         ...(definition.group === undefined ? {} : { group: definition.group }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
-        ...(retry === undefined ? {} : { retry })
+        ...(retry === undefined ? {} : { retry }),
+        ...(pauseAfterFailures === undefined ? {} : { pauseAfterFailures })
     };
     return Object.freeze(task);
 }
 
-/** `after: 'a'` or `after: ['a', 'b']`: names of other tasks, at least one, no repeats. */
-function parseAfter(after: unknown, name: string): TaskTrigger {
+/** `after: 'a'` or `after: ['a', 'b']`: names of other tasks, at least one, no repeats; `when` defaults to `succeeded`. */
+function parseAfter(after: unknown, when: unknown, name: string): TaskTrigger {
+    if (when !== undefined && !CONDITIONS.includes(when as DependencyCondition)) {
+        invalid(`"when" must be one of ${CONDITIONS.map(c => `"${c}"`).join(', ')}, got ${JSON.stringify(when)}`, name);
+    }
     const fanIn = Array.isArray(after);
     const parents: unknown[] = fanIn ? [...after] : [after];
     if (parents.length === 0) {
@@ -138,5 +157,10 @@ function parseAfter(after: unknown, name: string): TaskTrigger {
     if (new Set(parents).size !== parents.length) {
         invalid(`"after" lists a task twice: ${JSON.stringify(after)}`, name);
     }
-    return Object.freeze({ kind: 'after', parents: Object.freeze(parents as string[]), fanIn });
+    return Object.freeze({
+        kind: 'after',
+        parents: Object.freeze(parents as string[]),
+        when: (when as DependencyCondition | undefined) ?? 'succeeded',
+        fanIn
+    });
 }

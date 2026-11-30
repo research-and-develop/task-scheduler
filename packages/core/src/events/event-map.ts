@@ -1,6 +1,7 @@
 import type { LogEntry } from '../log/logger.ts';
 import type { RunRecord, RunTrigger } from '../run/types.ts';
 import type { TaskSnapshot } from '../task/snapshot.ts';
+import type { PauseReason } from '../task/task-state.ts';
 
 /** Every event a scheduler emits, with its listener arguments. */
 export interface SchedulerEventMap {
@@ -13,7 +14,8 @@ export interface SchedulerEventMap {
      */
     'scheduler:error': [error: Error];
     'task:added': [task: TaskSnapshot];
-    'task:paused': [event: { readonly task: string }];
+    /** The task stopped running automatically: `pause()` (`user`) or its `pauseAfterFailures` limit (`failures`). */
+    'task:paused': [event: TaskPausedEvent];
     'task:resumed': [event: { readonly task: string }];
     /** The task is gone from `list()`. A run still in progress finishes and is recorded. */
     'task:removed': [event: { readonly task: string }];
@@ -31,6 +33,11 @@ export interface SchedulerEventMap {
 }
 
 export type SchedulerEvent = keyof SchedulerEventMap;
+
+export interface TaskPausedEvent {
+    readonly task: string;
+    readonly reason: PauseReason;
+}
 
 /**
  * - `overlap`: the task was still busy and its `overlap` is `'skip'`.

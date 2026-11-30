@@ -106,6 +106,7 @@ scheduler.add({
     timeout: '2m',           // fail as 'timeout' and abort ctx.signal after this long
     retry: { attempts: 3, delay: '30s' }, // try again after a failure or timeout
     overlap: 'skip',         // when due while still busy: 'skip' (default), 'queue' or 'allow'
+    pauseAfterFailures: 5,   // pause itself after 5 failed runs in a row (task:paused, reason 'failures')
     action: async ctx => { /* ... */ }
 });
 ```
@@ -115,16 +116,16 @@ scheduler.add({
 - `ctx.input`: the parent's result, for tasks with `after`. With `after: ['a', 'b']`, a record `{ a, b }` of their results.
 - `ctx.signal`: an `AbortSignal`, aborted on timeout or stop. Pass it to `fetch`, timers and similar.
 - `ctx.run`: `{ id, trigger, attempt, scheduledFor, startedAt }`. `trigger` is `'schedule'`, `'startup'`, `'dependency'` or `'manual'`; `attempt` counts retries from 1.
-- `ctx.chain`: the parent runs that led here, nearest first, each with its `result`.
+- `ctx.chain`: the parent runs that led here, nearest first, each with its `outcome`, `result` and `error`.
 - `ctx.log(message | { level, message, meta })`: structured logging, awaited by the logger.
 
 **How a run ends:**
 - Returning a value means success.
 - Throwing, or returning an `Error`, means failure. The run's `exitCode` comes from the error's `exitCode` if it has one, otherwise 1. `TaskFailure` lets you set it explicitly.
-- With `retry`, a failure or timeout is tried again after `delay`, doubling each time (`backoff: 'fixed'` keeps it the same) up to `maxDelay` (default `'1h'`), for at most `attempts` tries in total. Each attempt is its own run record. Cancelled runs are not retried.
-- Children run after the final attempt, and only if it succeeded.
+- With `retry`, a failure or timeout is tried again after `delay`, doubling each time (`backoff: 'fixed'` keeps it the same) up to `maxDelay` (default `'1h'`), for at most `attempts` tries in total. Each attempt is its own run record. Cancelled runs are not retried, and neither are errors with `retryable: false` (`new TaskFailure('404', { retryable: false })`).
+- Children run after the final attempt: by default only if it succeeded.
 
-**Several parents (`after: ['a', 'b']`):** the task runs once every parent has succeeded since its last run. A parent's failure drops that parent's pending success.
+**Dependencies:** `after: 'a'` runs each time `a` succeeds. `when: 'failed'` runs it each time `a` fails instead (a failure handler; use `overlap: 'queue'`), and `when: 'finished'` either way. With `after: ['a', 'b']`, the task runs once every parent has succeeded (or finished) since its last run; `when: 'failed'` doesn't wait for the others. More in [docs/core/dependencies.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/dependencies.md).
 
 **Overlapping runs:** a run that comes due while the task is still busy (running, waiting to retry, or waiting for a slot) follows `overlap`:
 - `skip` (default) drops it and emits `run:skipped`.
@@ -164,7 +165,7 @@ const scheduler = createScheduler({
 **Events:**
 - `scheduler:started`, `scheduler:stopping`, `scheduler:stopped`
 - `scheduler:error`: problems outside a run, such as a logger, store or listener that failed.
-- `task:added`, `task:scheduled`, `task:paused`, `task:resumed`, `task:removed`
+- `task:added`, `task:scheduled`, `task:paused` (`{ task, reason }`: `'user'` or `'failures'`), `task:resumed`, `task:removed`
 - `run:started`, `run:finished`, `run:retrying`, `run:skipped` (with a `reason`), `run:log`
 
 Run records are JSON-safe.

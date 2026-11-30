@@ -52,9 +52,10 @@ function shouldRetry(ctx: SchedulerContext, runtime: TaskRuntime, run: PendingRu
     return (
         policy !== undefined &&
         (record.outcome === 'failure' || record.outcome === 'timeout') &&
+        record.error?.retryable !== false &&
         run.attempt < policy.attempts &&
         ctx.isRunning() &&
-        !runtime.state.paused &&
+        runtime.state.paused === undefined &&
         !runtime.disabled &&
         !runtime.removed
     );

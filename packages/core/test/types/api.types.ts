@@ -8,6 +8,11 @@ import {
     nextRun,
     nextRuns,
     type ActionContext,
+    type DependencyCondition,
+    type PauseReason,
+    type RunError,
+    type TaskPausedEvent,
+    TaskFailure,
     type BoundsInput,
     type NthInput,
     type ScheduleBounds,
@@ -121,6 +126,23 @@ scheduler
 scheduler.add({ name: 'x', schedule: { every: 1 }, overlap: 'merge', action: () => 1 });
 // @ts-expect-error: retry needs `attempts`
 scheduler.add({ name: 'x', schedule: { every: 1 }, retry: { delay: '1s' }, action: () => 1 });
+
+// Failure handling: when, retryable, pauseAfterFailures
+scheduler
+    .add({ name: 'alert', after: 'r', when: 'failed', overlap: 'queue', action: ctx => ctx.chain[0]?.error?.message })
+    .add({ name: 'audit', after: ['a', 'b'], when: 'finished', action: ctx => ctx.chain.map(run => run.outcome) })
+    .add({ name: 'sync', schedule: { every: '1m' }, pauseAfterFailures: 5, action: () => new TaskFailure('gone', { retryable: false }) });
+const condition: DependencyCondition = 'finished';
+const reason: PauseReason = 'failures';
+void condition;
+void reason;
+scheduler.on('task:paused', (event: TaskPausedEvent) => event.reason === 'user');
+const notRetryable: false | undefined = ({} as RunError).retryable;
+void notRetryable;
+// @ts-expect-error: `when` only goes with `after`
+scheduler.add({ name: 'x', schedule: { every: 1 }, when: 'failed', action: () => 1 });
+// @ts-expect-error: the values are past-tense verbs, not outcomes
+scheduler.add({ name: 'x', after: 'a', when: 'failure', action: () => 1 });
 
 // Runtime control
 const manual: Promise<RunRecord | null> = scheduler.trigger('a');

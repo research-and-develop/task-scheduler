@@ -4,6 +4,7 @@ import type { Executor } from '../execute/executor.ts';
 import { runTask, type FinishedRun } from '../run/run-task.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Planner } from './planner.ts';
+import { pauseTask } from './pause.ts';
 import { MAX_QUEUED_RUNS, RUNAWAY_STARTS_PER_SECOND, skipMessage, withinRate } from './run-guards.ts';
 import { isBusy, isRetry, type PendingRun, type TaskRuntime } from './runtime.ts';
 import { endSequence } from './sequence.ts';
@@ -40,7 +41,8 @@ export class Dispatcher {
             planner,
             submit: (runtime, run) => this.submit(runtime, run),
             start: (runtime, run) => this.#start(runtime, run),
-            skip: (runtime, run, reason) => this.#skip(runtime, run, reason)
+            skip: (runtime, run, reason) => this.#skip(runtime, run, reason),
+            pause: (runtime, reason) => void pauseTask({ ctx, planner, dispatcher: this }, runtime, reason)
         };
     }
 
@@ -55,7 +57,7 @@ export class Dispatcher {
             run.settled?.(null);
             return;
         }
-        if (runtime.state.paused && run.trigger !== 'manual') {
+        if (runtime.state.paused !== undefined && run.trigger !== 'manual') {
             this.#skip(runtime, run, 'paused');
             return;
         }

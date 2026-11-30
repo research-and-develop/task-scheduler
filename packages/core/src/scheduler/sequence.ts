@@ -1,5 +1,8 @@
 import type { FinishedRun } from '../run/run-task.ts';
+import type { RunRecord } from '../run/types.ts';
+import type { PauseReason } from '../task/task-state.ts';
 import { triggerChildren, type ChildDeps } from './children.ts';
+import type { SchedulerContext } from './context.ts';
 import type { Planner } from './planner.ts';
 import { isBusy, type PendingRun, type TaskRuntime } from './runtime.ts';
 
@@ -8,12 +11,14 @@ export interface SettleDeps extends ChildDeps {
     readonly planner: Planner;
     /** Starts an attempt without the overlap check (retries, queued runs). */
     start(runtime: TaskRuntime, run: PendingRun): void;
+    /** Pauses a task through the same code as `pause()`. */
+    pause(runtime: TaskRuntime, reason: PauseReason): void;
 }
 
 /**
  * - `completed`: the final attempt finished and no retry follows.
  * - `abandoned`: a pending retry was given up (pause, remove, stop, the runaway guard). It ends
- *   quietly: no children run or skip.
+ *   quietly: no children run or skip, and it isn't counted toward `pauseAfterFailures`.
  */
 export type SequenceEnd = 'completed' | 'abandoned';
 
@@ -22,7 +27,9 @@ export type SequenceEnd = 'completed' | 'abandoned';
  * first attempt has started. `final` is null when the request ended before any attempt started
  * (or the attempt produced nothing), and then only the caller and the queue are told.
  *
- * The order is fixed: children, the caller (`trigger()`), re-planning an `every` schedule, the queue.
+ * The order is fixed: the failure count, children, the caller (`trigger()`), auto-pause,
+ * re-planning an `every` schedule, the queue. Auto-pause comes after the caller has its result and
+ * before re-planning, so a task that just paused itself doesn't announce a next run.
  */
 export function endSequence(
     deps: SettleDeps,
@@ -31,10 +38,18 @@ export function endSequence(
     final: FinishedRun | null,
     how: SequenceEnd
 ): void {
-    if (final !== null && how === 'completed') {
+    const completed = final !== null && how === 'completed';
+    const counted = completed && countSequence(deps.ctx, runtime, final.record);
+    if (completed) {
         triggerChildren(deps, runtime, final);
     }
     run.settled?.(final?.record ?? null);
+
+    const limit = runtime.task.pauseAfterFailures;
+    if (counted && limit !== undefined && runtime.state.consecutiveFailures >= limit) {
+        // Other sequences this drops end as abandoned; `paused` is already set, so they can't count again.
+        deps.pause(runtime, 'failures');
+    }
 
     const { trigger } = runtime.task;
     if (final !== null && trigger.kind === 'schedule' && trigger.schedule.kind === 'interval') {
@@ -44,6 +59,23 @@ export function endSequence(
     }
 
     startQueued(deps, runtime);
+}
+
+/**
+ * Updates the failure count for a completed sequence: a success resets it, anything else adds one.
+ * Nothing changes while the task is paused or removed or the scheduler isn't running (stop, or a
+ * sequence that outlived a pause). Returns true when a failure was counted.
+ */
+function countSequence(ctx: SchedulerContext, runtime: TaskRuntime, record: RunRecord): boolean {
+    if (runtime.state.paused !== undefined || runtime.removed || !ctx.isRunning()) {
+        return false;
+    }
+    if (record.outcome === 'success') {
+        runtime.state.consecutiveFailures = 0;
+        return false;
+    }
+    runtime.state.consecutiveFailures++;
+    return true;
 }
 
 /**

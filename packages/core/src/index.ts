@@ -9,6 +9,7 @@ export type { SchedulerState } from './scheduler/lifecycle.ts';
 export type {
     ActionContext,
     ActionFn,
+    DependencyCondition,
     DependentTaskDefinition,
     LogInput,
     OverlapPolicy,
@@ -17,6 +18,7 @@ export type {
     TaskTrigger
 } from './task/types.ts';
 export type { TaskSnapshot, TaskStatus } from './task/snapshot.ts';
+export type { PauseReason } from './task/task-state.ts';
 
 export { parseSchedule } from './schedule/parse.ts';
 export { MAX_PREVIEW_RUNS, nextRun, nextRuns } from './schedule/next-run.ts';
@@ -38,7 +40,7 @@ export type {
 
 export type { RunError, RunOutcome, RunQuery, RunRecord, RunSummary, RunTrigger } from './run/types.ts';
 export type { RetryInput } from './task/retry.ts';
-export type { RunSkippedEvent, SchedulerEvent, SchedulerEventMap, SkipReason } from './events/event-map.ts';
+export type { RunSkippedEvent, SchedulerEvent, SchedulerEventMap, SkipReason, TaskPausedEvent } from './events/event-map.ts';
 
 export { parseDuration } from './time/duration.ts';
 export type { DurationInput } from './time/duration.ts';

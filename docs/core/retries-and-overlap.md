@@ -9,8 +9,10 @@ It is made of one or more **attempts**.
 - Each attempt emits `run:started` and `run:finished` and is stored in history.
 - A retry keeps the sequence's `trigger`. Its `scheduledFor` is the time the retry was due.
 - The sequence ends with its last attempt. That attempt's outcome decides what follows:
-  - children run, or are skipped as `parent-failed`;
-  - `trigger()` resolves with that attempt's record.
+  - children run as their `when` asks, or are skipped as `parent-failed`
+    ([dependencies.md](dependencies.md));
+  - `trigger()` resolves with that attempt's record;
+  - the failure count for `pauseAfterFailures` goes up, or back to 0.
 
 ## Retries
 
@@ -31,11 +33,20 @@ retry: {
 | `failure` (threw or returned an `Error`) | yes |
 | `timeout` (`timeout` passed) | yes |
 | `cancelled` (`cancel(runId)` or `stop()`) | no |
+| any failure whose error has `retryable: false` | no |
+
+**Errors that must not be retried:** throw or return `new TaskFailure(message, { retryable: false })`, or any error
+whose own `retryable` property is exactly `false`. A 404 or a validation error won't get better by waiting.
+- The run's `error` records `retryable: false`. Retry decisions read that record, never the live error, so it keeps
+  working for executors that only pass serialised errors.
+- `cause` isn't inspected: wrap the call inside the action if a library's error decides.
+- A timeout is always retryable, and a cancelled run never is.
 
 **When retries stop early:**
 - **`pause()`** drops a pending retry. The sequence ends with the failed attempt: `trigger()` resolves with it, and the
   task's children neither run nor get a `parent-failed` skip. The sequence was given up, not finished.
 - **`remove()`** and **`stop()`** do the same, and so does the runaway guard when it disables a task.
+- **`pauseAfterFailures`** pausing the task drops its other pending retries the same way.
 
 **Interaction with the schedule:**
 - **`every`:** counts from the end of the *final* attempt.
@@ -73,11 +84,31 @@ previous run finished".
 - **`stop()`** drops all waiting runs; their `trigger()` promises resolve with `null`.
 - **A task waiting for a slot is busy.** A second run of the same task follows its `overlap` rule.
 
+## Pausing after repeated failures
+
+```ts
+scheduler.add({ name: 'sync', schedule: { every: '1m' }, retry: { attempts: 3 }, pauseAfterFailures: 5, action: sync });
+```
+
+After 5 failed **sequences** in a row (each one after its retries), the task pauses itself, exactly as if `pause()` were
+called: `task:paused` is emitted with `reason: 'failures'`, its status is `paused`, and its pending runs are dropped.
+
+- **The option** is a whole number from 1 to 1000. Without it, a task never pauses itself.
+- **What counts:** every completed sequence that ended other than `success`, whatever triggered it (schedule, startup,
+  dependency or manual). A run ended by `cancel(runId)` counts. A success resets the count to 0.
+- **What doesn't count:** sequences given up by `pause()`, `remove()`, `stop()` or the runaway guard, and anything that
+  ends while the task is paused or removed or the scheduler is stopping. Those are control actions, not failures. A
+  run still in progress under `overlap: 'allow'` that finishes after the pause neither resets nor raises the count.
+- **The order** when a sequence ends: the count, children, the `trigger()` caller, then the pause. An `every` task that
+  just paused itself doesn't announce a next run.
+- **`resume()`** after a pause for `failures` starts the count again from 0. After a `pause()` by hand it keeps the
+  count, so pausing and resuming doesn't wipe a streak.
+- **`pause()` on a task that paused itself** does nothing and keeps the reason `failures`; `pauseGroup()` doesn't
+  list it. While paused, a manual run that succeeds doesn't reset the count.
+
+> **Counted per process until persistence lands (Phase 3).** The count and the paused state live in memory; a restart
+> starts the task unpaused with a count of 0.
+
 ## Fan-in
 
-`after: ['rates', 'prices']` runs the task once **each** parent has succeeded since the task last ran.
-
-- **`ctx.input`** is `{ rates: …, prices: … }`. It always follows the shape of `after`, so `after: ['rates']` also gives a record.
-- **A parent runs several times before the others:** the latest success counts.
-- **A parent's run doesn't succeed:** that parent's pending success is dropped, and `run:skipped` (`parent-failed`) is emitted.
-- **`ctx.chain`** lists the direct parents in `after` order, then their ancestors, each run once. In a diamond, the shared root appears once.
+Several parents, `when` and `ctx.chain` are covered in [dependencies.md](dependencies.md).

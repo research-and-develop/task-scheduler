@@ -4,7 +4,7 @@ export type RunTrigger =
     | 'schedule'
     /** `runOnStart`: once when the scheduler starts (or when added to a running scheduler). */
     | 'startup'
-    /** Its parent task (`after`) finished successfully; with several parents, all of them did. */
+    /** Its parent task (`after`) finished as its `when` asks (by default: succeeded; with several parents, all of them). */
     | 'dependency'
     /** `scheduler.trigger(name)`. */
     | 'manual';
@@ -26,6 +26,11 @@ export interface RunError {
     readonly message: string;
     readonly code?: string;
     readonly stack?: string;
+    /**
+     * Present (and false) when the error carried `retryable: false`, such as `new TaskFailure(msg, { retryable: false })`.
+     * Such a run isn't retried. Retries are decided from this record, never from the live error.
+     */
+    readonly retryable?: false;
 }
 
 /**
@@ -51,14 +56,19 @@ export interface RunRecord {
     readonly error?: RunError;
 }
 
-/** A finished parent run as seen by its descendants in `ctx.chain`, including its in-memory result. */
+/**
+ * A finished parent run as seen by its descendants in `ctx.chain`, including its in-memory result.
+ * With `when: 'failed'` or `'finished'` a parent may not have succeeded: check `outcome`.
+ */
 export interface RunSummary {
     readonly id: string;
     readonly task: string;
     readonly startedAt: string;
     readonly finishedAt: string;
     readonly durationMs: number;
-    /** What the action returned. Kept in memory only, never stored. */
+    readonly outcome: RunOutcome;
+    readonly error?: RunError;
+    /** What the action returned; undefined unless `outcome` is `success`. Kept in memory only, never stored. */
     readonly result: unknown;
 }
 

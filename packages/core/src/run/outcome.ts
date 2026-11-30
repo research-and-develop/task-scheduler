@@ -24,12 +24,25 @@ export function fromThrow(thrown: unknown): ActionOutcome {
     return { ok: false, error, exitCode: exitCodeOf(error) };
 }
 
+/**
+ * Whether an error says it must not be retried: its `retryable` property is exactly `false`. Read
+ * defensively, because a getter that throws must not break the run. `cause` isn't inspected.
+ */
+function notRetryable(error: Error): boolean {
+    try {
+        return (error as { retryable?: unknown }).retryable === false;
+    } catch {
+        return false;
+    }
+}
+
 export function toRunError(error: Error): RunError {
     const code = (error as { code?: unknown }).code;
     return {
         name: error.name,
         message: error.message,
         ...(typeof code === 'string' ? { code } : {}),
-        ...(error.stack === undefined ? {} : { stack: error.stack })
+        ...(error.stack === undefined ? {} : { stack: error.stack }),
+        ...(notRetryable(error) ? { retryable: false as const } : {})
     };
 }

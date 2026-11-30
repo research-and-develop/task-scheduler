@@ -62,16 +62,20 @@ export class ScheduleError extends TaskSchedulerError {
 }
 
 /**
- * Throw (or return) this from an action to fail a run with a specific exit code.
- * Any other thrown or returned `Error` also fails the run, with `exitCode` 1
- * unless it carries a numeric `exitCode` property.
+ * Throw (or return) this from an action to fail a run with a specific exit code, or to stop
+ * retries (`retryable: false`). Any other thrown or returned `Error` also fails the run, with
+ * `exitCode` 1 unless it carries a numeric `exitCode` property, and is retried unless it carries
+ * `retryable: false`.
  */
 export class TaskFailure extends Error {
     readonly exitCode: number;
+    /** False: the task's `retry` policy doesn't apply to this failure. Default true. */
+    readonly retryable: boolean;
 
-    constructor(message: string, options: { exitCode?: number; cause?: unknown } = {}) {
+    constructor(message: string, options: { exitCode?: number; retryable?: boolean; cause?: unknown } = {}) {
         super(message, options.cause === undefined ? undefined : { cause: options.cause });
         this.name = 'TaskFailure';
         this.exitCode = options.exitCode ?? 1;
+        this.retryable = options.retryable ?? true;
     }
 }

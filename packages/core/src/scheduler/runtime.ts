@@ -83,7 +83,7 @@ export function isBusy(runtime: TaskRuntime): boolean {
 
 export function statusOf(runtime: TaskRuntime): TaskStatus {
     if (runtime.disabled) return 'disabled';
-    if (runtime.state.paused) return 'paused';
+    if (runtime.state.paused !== undefined) return 'paused';
     if (runtime.active > 0) return 'running';
     if (runtime.retries.size > 0) return 'retrying';
     if (runtime.waiting > 0) return 'queued';

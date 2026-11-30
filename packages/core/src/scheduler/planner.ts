@@ -38,7 +38,7 @@ export class Planner {
         if (
             task.trigger.kind !== 'schedule' ||
             runtime.disabled ||
-            runtime.state.paused ||
+            runtime.state.paused !== undefined ||
             runtime.removed ||
             !this.#ctx.isRunning()
         ) {

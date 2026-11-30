@@ -18,10 +18,14 @@ export interface SchedulerControls {
     trigger(name: string): Promise<RunRecord | null>;
     /**
      * Stops a task's automatic runs (schedule, startup, dependency) until `resume()`.
-     * A run in progress finishes; queued runs and a pending retry are dropped. Throws UNKNOWN_TASK.
+     * A run in progress finishes; queued runs and a pending retry are dropped. Does nothing if the task
+     * is already paused, including by `pauseAfterFailures`. Throws UNKNOWN_TASK.
      */
     pause(name: string): void;
-    /** Plans the task's next run from now on. Runs missed while paused are not made up. Throws UNKNOWN_TASK. */
+    /**
+     * Plans the task's next run from now on. Runs missed while paused are not made up. After a pause by
+     * `pauseAfterFailures`, the failure count starts again from 0. Throws UNKNOWN_TASK.
+     */
     resume(name: string): void;
     /** Pauses every task in a group. Returns the names of the tasks that were paused by this call. */
     pauseGroup(group: string): string[];
@@ -46,7 +50,7 @@ export interface ControlDeps {
 export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlDeps): SchedulerControls {
     const { registry, events } = ctx;
 
-    const pause = (runtime: TaskRuntime) => pauseTask({ ctx, planner, dispatcher }, runtime);
+    const pause = (runtime: TaskRuntime) => pauseTask({ ctx, planner, dispatcher }, runtime, 'user');
     const resume = (runtime: TaskRuntime) => resumeTask({ ctx, planner, dispatcher }, runtime);
 
     const inGroup = (group: string) => registry.all().filter(runtime => runtime.task.group === group);

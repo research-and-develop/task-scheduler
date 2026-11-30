@@ -36,4 +36,31 @@ describe('run outcome', () => {
         expect(typeof described.stack).toBe('string');
         expect(JSON.parse(JSON.stringify(described))).toEqual(described);
     });
+
+    describe('retryable: false', () => {
+        it('TaskFailure takes it as an option and defaults to retryable', () => {
+            expect(new TaskFailure('bad').retryable).toBe(true);
+            expect(new TaskFailure('bad', { retryable: false }).retryable).toBe(false);
+            expect(toRunError(new TaskFailure('bad input', { retryable: false }))).toMatchObject({ retryable: false });
+            expect(toRunError(new TaskFailure('flaky'))).not.toHaveProperty('retryable');
+        });
+
+        it('any error whose retryable property is exactly false is copied, duck-typed like exitCode', () => {
+            expect(toRunError(Object.assign(new Error('404'), { retryable: false }))).toMatchObject({ retryable: false });
+            expect(toRunError(Object.assign(new Error('x'), { retryable: 0 }))).not.toHaveProperty('retryable');
+            expect(toRunError(Object.assign(new Error('x'), { retryable: 'false' }))).not.toHaveProperty('retryable');
+        });
+
+        it('a retryable getter that throws does not break the run, and cause is not inspected', () => {
+            const hostile = new Error('x');
+            Object.defineProperty(hostile, 'retryable', {
+                get() {
+                    throw new Error('getter exploded');
+                }
+            });
+            expect(toRunError(hostile)).not.toHaveProperty('retryable');
+            const wrapped = new Error('outer', { cause: new TaskFailure('inner', { retryable: false }) });
+            expect(toRunError(wrapped)).not.toHaveProperty('retryable');
+        });
+    });
 });

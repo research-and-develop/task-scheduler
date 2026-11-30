@@ -40,7 +40,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
      */
     const activate = (runtime: TaskRuntime) => {
         const { trigger } = runtime.task;
-        if (trigger.kind !== 'schedule' || runtime.state.paused) {
+        if (trigger.kind !== 'schedule' || runtime.state.paused !== undefined) {
             return;
         }
         const { schedule } = trigger;

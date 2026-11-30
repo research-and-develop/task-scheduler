@@ -161,7 +161,7 @@ describe('runTask', () => {
             outcome: 'success' as const,
             exitCode: 0
         };
-        const grand = { id: 'g', task: 'grand', startedAt: 's', finishedAt: 'f', durationMs: 1, result: 'G' };
+        const grand = { id: 'g', task: 'grand', startedAt: 's', finishedAt: 'f', durationMs: 1, outcome: 'success' as const, result: 'G' };
         const deps = {
             clock,
             executor: inProcessExecutor,

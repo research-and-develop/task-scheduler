@@ -49,6 +49,14 @@ First release of the TypeScript rewrite.
 - `describeSchedule` appends the bounds: "every hour, from 1 Dec 2026 09:00, until the end of 24 Dec 2026", "…, 4 times".
 - `BoundsInput` and `ScheduleBounds` types.
 
+**Failure handling:**
+- `when: 'succeeded' | 'failed' | 'finished'` on tasks with `after`. `'failed'` runs a failure handler each time a parent's
+  run sequence fails (after retries), without waiting for other parents; `'finished'` runs either way. `ctx.input` is
+  undefined for a parent that didn't succeed.
+- `retryable: false` on `TaskFailure` (or any error) stops retries; the run's `error` records it.
+- `pauseAfterFailures: n` pauses a task after n failed sequences in a row. `resume()` resets the count after such a pause.
+- `DependencyCondition`, `PauseReason` and `TaskPausedEvent` types.
+
 ### Changed in the core API upgrade
 
 - **Schedules that can go more than about 5 years without a run are rejected by `add()`.** One check over a 28-year
@@ -56,6 +64,10 @@ First release of the TypeScript rewrite.
   rarer combinations, such as 1 January on a Monday (2035, then 2046), which used to disable the task with `NO_NEXT_RUN`
   from some start dates.
 - `describeSchedule` reads `{ days: 'Mon', daysOfMonth: '1-7' }` as "on the first Monday of the month".
+- **Breaking:** `task:paused` carries `{ task, reason }`, with reason `'user'` or `'failures'`.
+- **Breaking:** `ctx.chain` entries (`RunSummary`) gain `outcome` and `error`, and with `when: 'failed'` or `'finished'`
+  the chain can hold runs that didn't succeed. Code that assumed every entry succeeded must check `outcome`.
+- `TaskTrigger` for dependent tasks gains `when`.
 
 - **A given-up retry ends its sequence quietly.** When `pause()`, `remove()`, `stop()` or the runaway guard drops a
   pending retry, `trigger()` resolves with the failed attempt, and the task's children neither run nor get a

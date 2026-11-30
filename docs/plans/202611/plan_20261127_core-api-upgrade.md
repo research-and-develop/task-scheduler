@@ -694,7 +694,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the package R
 4. [x] **Limited schedules (B5).**
    - `from`, `until` and `times`; `parseBound`; occurrence counting in the planner; previews; describe.
    - Tests include `from` inside a DST gap and date-only strings in every DST zone.
-5. [ ] **Failure handling (A1–A3).**
+5. [x] **Failure handling (A1–A3).**
    - `when`, `RunSummary.outcome`/`error`, `retryable`, `pauseAfterFailures`, `task:paused` reasons, and the
      `endSequence` order.
    - New page `docs/core/dependencies.md` (`after`, `when`, fan-in), plus `docs/core/retries-and-overlap.md`.
@@ -807,3 +807,16 @@ What this round leaves for persistence:
   still fails it.
 - **The status is `done` as soon as the last occurrence fires,** as planned; `statusOf` shows `running` first while that
   run is in progress. Tests pin both, and the `every` case where `done` arrives when the last run ends.
+
+**2026-11-27 (M3, step 5):**
+- **`lastSuccess` and `lastFailure` wait for step 8.** Nothing reads them until the snapshot shows them (rule 8), so
+  step 8 adds them to `TaskState` and to bookkeeping in `endSequence` together. Step 5 adds `consecutiveFailures` and
+  the pause reason.
+- **`TaskState.paused` is `{ reason, at }` while paused and absent otherwise,** instead of a boolean next to a reason.
+  One field can't disagree with itself, and it stays JSON-safe.
+- **`SettleDeps.pause`** is built by the dispatcher around `pauseTask`, so `sequence.ts` doesn't import `controls.ts`
+  or `pause.ts`.
+- **`retryable` is read like `exitCode`:** a plain property read inside `try/catch`, so a getter on the prototype counts
+  and a getter that throws is ignored.
+- **`docs/core/dependencies.md`** takes over the fan-in section from `retries-and-overlap.md`, which links to it and
+  gains the `pauseAfterFailures` section.

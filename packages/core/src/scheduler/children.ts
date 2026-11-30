@@ -14,34 +14,51 @@ export interface ChildDeps {
 }
 
 /**
- * Children run once each of their parents has succeeded since the child last ran (a single parent
- * is the simple case of this). A parent that didn't succeed drops its pending success.
+ * Runs the children of a task whose run sequence has completed, as each child's `when` asks:
+ * - `succeeded`: joins this success; a failure drops the parent's pending success and skips the child
+ *   (`parent-failed`);
+ * - `failed`: a failure triggers the child right away, with no join; a success is ignored silently;
+ * - `finished`: joins this run whatever its outcome; a newer finish replaces an older one.
+ * A join runs the child once every parent has an entry, then starts over.
  */
 export function triggerChildren(deps: ChildDeps, runtime: TaskRuntime, finished: FinishedRun): void {
     const name = runtime.task.name;
     const now = deps.ctx.options.clock.now();
+    const succeeded = finished.record.outcome === 'success';
     for (const child of deps.ctx.registry.children(name)) {
-        if (finished.record.outcome !== 'success') {
+        const { trigger } = child.task;
+        const when = trigger.kind === 'after' ? trigger.when : 'succeeded';
+        if (when === 'failed') {
+            if (!succeeded) submitChild(deps, child, [finished], now);
+        } else if (when === 'finished' || succeeded) {
+            joinChild(deps, child, name, finished, now);
+        } else {
             child.joins.delete(name);
             deps.skip(
                 child,
                 { trigger: 'dependency', scheduledFor: now, parents: [finished], input: undefined, attempt: 1 },
                 'parent-failed'
             );
-            continue;
-        }
-        child.joins.set(name, finished);
-        const parents = parentsOf(child.task);
-        if (parents.every(parent => child.joins.has(parent))) {
-            const links = parents.map(parent => child.joins.get(parent)) as ChainLink[];
-            child.joins.clear();
-            deps.submit(child, {
-                trigger: 'dependency',
-                scheduledFor: now,
-                parents: links,
-                input: inputFrom(child.task.trigger, links),
-                attempt: 1
-            });
         }
     }
+}
+
+function joinChild(deps: ChildDeps, child: TaskRuntime, parent: string, link: ChainLink, now: number): void {
+    child.joins.set(parent, link);
+    const parents = parentsOf(child.task);
+    if (parents.every(name => child.joins.has(name))) {
+        const links = parents.map(name => child.joins.get(name)) as ChainLink[];
+        child.joins.clear();
+        submitChild(deps, child, links, now);
+    }
+}
+
+function submitChild(deps: ChildDeps, child: TaskRuntime, links: readonly ChainLink[], now: number): void {
+    deps.submit(child, {
+        trigger: 'dependency',
+        scheduledFor: now,
+        parents: links,
+        input: inputFrom(child.task.trigger, links),
+        attempt: 1
+    });
 }
