@@ -24,6 +24,7 @@ User docs and the migration guide from the old JS scheduler are in [`packages/co
 | `scripts/check-packages.ts` | Repo rules: zero third-party dependencies, import boundaries, `exports` targets |
 | `scripts/smoke-test.ts` | Packs core, installs it in a temp project, then imports, requires and type-checks it |
 | `scripts/run-examples.ts` | Runs every `examples/<name>/main.ts` against the built packages |
+| `.github/workflows/` | `ci.yml` (every push and PR), `release.yml` (publishes a package when a `<folder>-v<version>` tag is pushed) |
 | `docs/` | Topic docs (`docs/core/`), plans and audits. Conventions in `docs/README.md`. |
 | `examples/` | Runnable samples, type-checked and run in CI |
 | `vitest.config.ts` | The `core` project (TZ=UTC) plus one DST project per time zone |
@@ -183,4 +184,6 @@ How to write one:
 
 - **Commit and push only when asked.** Run `npm run check` before committing.
 - **Publishing to npm is outward-facing:** confirm with the maintainer first, and publish only from a green CI build.
-  The planned release flow is npm trusted publishing (provenance) from GitHub Actions.
+  Never run `npm publish` or push a release tag yourself; prepare the release commit and let the maintainer do it.
+- **Releases** follow [`docs/release/releasing.md`](docs/release/releasing.md): a package's first version is published
+  by hand, later ones by `release.yml` with npm trusted publishing (provenance) when a tag like `core-v0.1.1` is pushed.

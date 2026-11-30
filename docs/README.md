@@ -5,7 +5,8 @@ for the details.
 
 | Folder | What's in it |
 |---|---|
-| [`core/`](core/) | The scheduler in depth: [schedules](core/schedules.md), [retries, overlap and concurrency](core/retries-and-overlap.md), [runtime control](core/runtime-control.md) |
+| [`core/`](core/) | The scheduler in depth: [schedules](core/schedules.md), [dependencies](core/dependencies.md), [retries, overlap and concurrency](core/retries-and-overlap.md), [runtime control](core/runtime-control.md) |
+| [`release/`](release/) | [How to release](release/releasing.md): the first publish by hand, then tags and the Release workflow |
 | [`plans/`](plans/) | One plan per piece of work, before and while it is built: `plans/YYYYMM/plan_YYYYMMDD_<slug>.md` |
 | `audits/` | Reviews of the code or the process: `audits/YYYYMM/audit_YYYYMMDD_<slug>.md` (none yet) |
 
@@ -39,4 +40,4 @@ Runnable samples live in [`../examples/`](../examples/), not in markdown, so CI 
 | Date | Plan | Status |
 |---|---|---|
 | 2026-11-27 | [Phase 2, control and reliability](plans/202611/plan_20261127_phase-2-control.md) | done |
-| 2026-11-27 | [Core API upgrade](plans/202611/plan_20261127_core-api-upgrade.md) | draft |
+| 2026-11-27 | [Core API upgrade](plans/202611/plan_20261127_core-api-upgrade.md) | done |

@@ -1,0 +1,99 @@
+# Release: publishes one package to npm when its tag is pushed.
+#   Tag:      <package folder>-v<version>, e.g. core-v0.1.1 publishes packages/core at 0.1.1.
+#             A pre-release version (0.2.0-beta.1) goes to the npm dist-tag "next" instead of "latest".
+#   Auth:     npm trusted publishing (OIDC). No npm token is stored in GitHub; npm checks that this workflow,
+#             in this repository and environment, is the package's trusted publisher, and adds provenance.
+#   Checks:   the tagged commit is on master, the tag matches package.json, then the same checks as CI.
+#   Skips:    a version that's already on npm, so tagging a hand-published version is harmless.
+# How to cut a release: docs/release/releasing.md.
+name: Release
+
+on:
+  push:
+    tags: ['*-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Must match the environment set for the trusted publisher on npmjs.com.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # lets npm verify which workflow is publishing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # No dependency cache in the release job: what's published is built from a clean install.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+
+      - name: Read the tag
+        id: target
+        run: |
+          tag="$GITHUB_REF_NAME"
+          dir="${tag%-v*}"
+          version="${tag##*-v}"
+          manifest="packages/$dir/package.json"
+          if [ ! -f "$manifest" ]; then
+            echo "::error::tag $tag names packages/$dir, which has no package.json; use <package folder>-v<version>"
+            exit 1
+          fi
+          name=$(node -p "require('./$manifest').name")
+          declared=$(node -p "require('./$manifest').version")
+          if [ "$declared" != "$version" ]; then
+            echo "::error::tag $tag says $version, but $manifest says $declared; tag the commit that bumps the version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::$tag points at a commit that isn't on master; release only from master"
+            exit 1
+          fi
+          if npm view "$name@$version" version > /dev/null 2>&1; then
+            echo "$name@$version is already on npm; nothing to publish"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+          case "$version" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
+          {
+            echo "dir=packages/$dir"
+            echo "name=$name"
+            echo "version=$version"
+            echo "dist_tag=$dist_tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check npm supports trusted publishing
+        if: steps.target.outputs.published == 'false'
+        run: |
+          node -e "
+            const [major, minor, patch] = process.argv[1].split('.').map(Number);
+            const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
+            if (!ok) { console.error('npm ' + process.argv[1] + ' is too old for trusted publishing; it needs 11.5.1 or newer'); process.exit(1); }
+          " "$(npm --version)"
+
+      - if: steps.target.outputs.published == 'false'
+        run: npm ci --no-audit --no-fund
+      - if: steps.target.outputs.published == 'false'
+        run: npm run check
+      - if: steps.target.outputs.published == 'false'
+        run: npm run examples
+      - if: steps.target.outputs.published == 'false'
+        run: npm run smoke
+
+      - name: Publish ${{ steps.target.outputs.name }}@${{ steps.target.outputs.version }}
+        if: steps.target.outputs.published == 'false'
+        # Values pass through env, not ${{ }} in the script, so a tag name can't inject shell code.
+        env:
+          PACKAGE_DIR: ${{ steps.target.outputs.dir }}
+          DIST_TAG: ${{ steps.target.outputs.dist_tag }}
+        run: npm publish --workspace "$PACKAGE_DIR" --access public --provenance --tag "$DIST_TAG"
