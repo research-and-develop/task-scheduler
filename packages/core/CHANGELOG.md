@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-11-30)
 
 The first release: a TypeScript rewrite of the previous JavaScript scheduler, with no runtime dependencies. Moving from
 the old scheduler? See
