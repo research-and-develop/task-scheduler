@@ -1,9 +1,9 @@
 ---
 type: plan
 title: Core API upgrade
-status: in-progress
+status: done
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-11-30
 scope: packages/core
 related: [plan_20261127_phase-2-control.md, ../../core/schedules.md, ../../core/retries-and-overlap.md, ../../core/runtime-control.md]
 ---
@@ -727,7 +727,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the package R
    - `defineTask`, refs in `after` and in every method, `api.types.ts` (every row of the spike), and a smoke-test check
      of the `.d.ts`.
    - Docs: the typed-tasks section of `dependencies.md`.
-10. [ ] **Example.** `examples/core-failures`: a `failed` handler, auto-pause, `update`, `settled`, and `defineTask`.
+10. [x] **Example.** `examples/core-failures`: a `failed` handler, auto-pause, `update`, `settled`, and `defineTask`.
     Add a row in `examples/README.md`, and check `git status` against the allowlist.
 
 ## Phase 3 notes
@@ -866,3 +866,9 @@ What this round leaves for persistence:
   (the input rule, for users who type actions by hand). Each is part of a public signature.
 - **The smoke test type-checks `defineTask` through the packed `.d.ts`,** including an `@ts-expect-error` on a wrong
   `input`, so the module-private phantom symbol is known to survive packing.
+
+**2026-11-30 (M4, step 10):**
+- **`examples/core-failures`** tells one story: a rates fetcher whose upstream goes down pages on-call through a
+  `when: 'failed'` handler, pauses itself after three failed sequences, is pointed at a mirror with `update()` and
+  resumed, then hits a 404 that `retryable: false` keeps from being retried. It also replays the child with typed
+  `trigger()` input, waits with `settled()` and pages through `history()`. The plan is done.
