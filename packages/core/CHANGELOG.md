@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-04)
 
 - **Failure log entries carry the error.** The scheduler's `error` entry for a failed, timed-out or cancelled run now has
   the run's error (`name`, `message`, `code`, `stack`) in `meta.error`, so a logger alone can report it in full.

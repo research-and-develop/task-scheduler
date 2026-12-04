@@ -1,6 +1,6 @@
 {
     "name": "@research-and-develop/task-scheduler",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Zero-dependency Node.js task scheduler: intervals, cron-like schedules, random time windows and dependent task chains. Written in TypeScript.",
     "keywords": [
         "scheduler",

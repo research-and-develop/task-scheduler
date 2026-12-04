@@ -4,7 +4,7 @@ A zero-dependency task scheduler for Node.js, and the packages around it.
 
 | Package | What it is | Status |
 |---|---|---|
-| [`@research-and-develop/task-scheduler`](packages/core) | The scheduler: schedules and cron strings, task chains and fan-in, retries, overlap and concurrency control, runtime control, events, run history | 0.1.0 |
+| [`@research-and-develop/task-scheduler`](packages/core) | The scheduler: schedules and cron strings, task chains and fan-in, retries, overlap and concurrency control, runtime control, events, run history | 0.1.1 |
 | `@research-and-develop/task-scheduler-store-sqlite` | Persistence and catch-up of missed runs on `node:sqlite` | planned |
 | `@research-and-develop/task-scheduler-web` | HTTP API, live event stream and web dashboard | planned |
 | `@research-and-develop/task-scheduler-cli` | Run and control schedulers from the command line | planned |
