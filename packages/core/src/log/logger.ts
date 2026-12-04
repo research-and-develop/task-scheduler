@@ -33,7 +33,7 @@ export interface ConsoleLoggerOptions {
 
 /**
  * Writes entries to the console as `<ISO time> <LEVEL> [task] message`, with `meta` appended.
- * A `meta.error` with a `stack` (as on failed runs) prints its stack on the lines below.
+ * The stacks of `meta.error` and `meta.cause` (as on failures the scheduler logs) print on the lines below.
  */
 export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
     const min = LOG_LEVELS.indexOf(options.minLevel ?? 'info');
@@ -49,8 +49,8 @@ export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
                 : entry.level === 'warn' ? console.warn
                 : entry.level === 'debug' ? console.debug
                 : console.info;
-            const { meta, stack } = splitStack(entry.meta);
-            const text = stack === undefined ? line : `${line}\n${stack}`;
+            const { meta, stacks } = splitStacks(entry.meta);
+            const text = [line, ...stacks].join('\n');
             if (meta === undefined) {
                 write(text);
             } else {
@@ -60,12 +60,25 @@ export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
     };
 }
 
-/** Takes `meta.error.stack` out of `meta`, so the console prints it as lines rather than an escaped string. */
-function splitStack(meta: LogEntry['meta']): { meta: LogEntry['meta']; stack?: string } {
-    const error: unknown = meta?.['error'];
-    if (meta === undefined || typeof error !== 'object' || error === null || !('stack' in error) || typeof error.stack !== 'string') {
-        return { meta };
+const stackOf = (value: unknown): string | undefined =>
+    typeof value === 'object' && value !== null && 'stack' in value && typeof value.stack === 'string' ? value.stack : undefined;
+
+/**
+ * Takes the stacks of `meta.error` and `meta.cause` out of `meta`, so the console prints them as lines rather than
+ * escaped strings inside an object.
+ */
+function splitStacks(meta: LogEntry['meta']): { meta: LogEntry['meta']; stacks: string[] } {
+    if (meta === undefined) {
+        return { meta, stacks: [] };
     }
-    const { error: _error, ...rest } = meta;
-    return { meta: Object.keys(rest).length === 0 ? undefined : rest, stack: error.stack };
+    const rest: Record<string, unknown> = { ...meta };
+    const stacks: string[] = [];
+    for (const [key, prefix] of [['error', ''], ['cause', 'Caused by: ']] as const) {
+        const stack = stackOf(meta[key]);
+        if (stack !== undefined) {
+            stacks.push(prefix + stack);
+            delete rest[key];
+        }
+    }
+    return { meta: Object.keys(rest).length === 0 ? undefined : rest, stacks };
 }

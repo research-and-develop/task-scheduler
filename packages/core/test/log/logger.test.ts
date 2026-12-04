@@ -43,6 +43,16 @@ describe('consoleLogger', () => {
         expect(error).toHaveBeenNthCalledWith(2, `2026-01-05T08:00:00.000Z ERROR with more\n${stack}`, { type: 'telegram' });
     });
 
+    it('prints a meta.cause stack after the error stack, as "Caused by:"', () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const meta = { error: { stack: 'TaskSchedulerError: the store failed' }, cause: { stack: 'RangeError: disk full' }, task: 7 };
+        consoleLogger().log(entry({ level: 'error', message: 'the store failed: disk full', meta }));
+        expect(error).toHaveBeenCalledWith(
+            '2026-01-05T08:00:00.000Z ERROR the store failed: disk full\nTaskSchedulerError: the store failed\nCaused by: RangeError: disk full',
+            { task: 7 }
+        );
+    });
+
     it('leaves a meta.error without a string stack as it is', () => {
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});
         consoleLogger().log(entry({ level: 'error', meta: { error: 'just text' } }));

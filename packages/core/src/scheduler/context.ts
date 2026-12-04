@@ -2,6 +2,8 @@ import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { SchedulerEventMap } from '../events/event-map.ts';
 import { TypedEmitter } from '../events/emitter.ts';
 import type { LogEntry, LogLevel } from '../log/logger.ts';
+import { toRunError } from '../run/outcome.ts';
+import type { RunError } from '../run/types.ts';
 import { TaskRegistry } from './registry.ts';
 import type { ResolvedOptions } from './options.ts';
 
@@ -27,6 +29,19 @@ function asError(error: unknown, task: string | undefined): Error {
     return new TaskSchedulerError(ErrorCode.INTERNAL, String(error), task === undefined ? {} : { task });
 }
 
+/**
+ * The log fields for a reported error. The scheduler often wraps the real error ("the store failed…"), so the
+ * cause's message joins the text, and both errors go in meta with their stacks: a logger alone can report it in full.
+ */
+function errorEntry(error: Error): { message: string; meta: LogEntry['meta'] } {
+    const { cause } = error;
+    if (cause === undefined) {
+        return { message: error.message, meta: { error: toRunError(error) } };
+    }
+    const reason: RunError = cause instanceof Error ? toRunError(cause) : { name: typeof cause, message: String(cause) };
+    return { message: `${error.message}: ${reason.message}`, meta: { error: toRunError(error), cause: reason } };
+}
+
 export function createContext(options: ResolvedOptions, isRunning: () => boolean): SchedulerContext {
     const { logger, clock } = options;
 
@@ -45,7 +60,7 @@ export function createContext(options: ResolvedOptions, isRunning: () => boolean
         });
         if (event === 'scheduler:error') {
             // Reporting this as another scheduler:error would loop.
-            logQuietly({ time: new Date(clock.now()), level: 'error', message: `${failure.message}: ${String(error)}` });
+            logQuietly({ time: new Date(clock.now()), level: 'error', ...errorEntry(failure) });
         } else {
             context.reportError(failure);
         }
@@ -83,7 +98,8 @@ export function createContext(options: ResolvedOptions, isRunning: () => boolean
             const failure = asError(error, task);
             events.emit('scheduler:error', failure);
             const taskName = task ?? (failure instanceof TaskSchedulerError ? failure.task : undefined);
-            context.log('error', failure.message, taskName);
+            const { message, meta } = errorEntry(failure);
+            context.log('error', message, taskName, meta);
         }
     };
     return context;

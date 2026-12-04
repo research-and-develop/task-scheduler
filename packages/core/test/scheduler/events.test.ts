@@ -142,6 +142,28 @@ describe('events and logging', () => {
         expect(logs.filter(entry => entry.level !== 'error').every(entry => entry.meta === undefined)).toBe(true);
     });
 
+    it('logs a reported error with its cause in the text and both errors, with stacks, in meta', async () => {
+        const { scheduler, clock, logs, errors } = makeScheduler({
+            store: { recordRun: () => Promise.reject(new RangeError('disk full')), listRuns: () => ({ runs: [] }) }
+        });
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, action: () => 1 });
+        scheduler.on('run:started', () => {
+            throw 'listener bug';
+        });
+        await scheduler.start();
+        await clock.advance('1s');
+        const store = logs.find(entry => /store failed/.test(entry.message));
+        expect(store).toMatchObject({ level: 'error', task: 'a', message: 'the store failed to record a run: disk full' });
+        expect(store?.meta).toEqual({
+            error: expect.objectContaining({ name: 'TaskSchedulerError', code: ErrorCode.INTERNAL, stack: expect.any(String) }),
+            cause: expect.objectContaining({ name: 'RangeError', message: 'disk full', stack: expect.stringContaining('disk full') })
+        });
+        const listener = logs.find(entry => /listener threw/.test(entry.message));
+        expect(listener?.message).toBe('a "run:started" event listener threw: listener bug');
+        expect(listener?.meta?.['cause']).toEqual({ name: 'string', message: 'listener bug' });
+        expect(errors).toHaveLength(2);
+    });
+
     it('a failing store is reported and scheduling continues', async () => {
         const { scheduler, clock, errors } = makeScheduler({
             store: {

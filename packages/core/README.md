@@ -190,15 +190,21 @@ await ctx.log({ level: 'warn', message: 'rate limit hit', meta: { type: 'telegra
 
 **The scheduler logs its own work** through the same logger, so you don't need event listeners just to log:
 - `error`: every run that fails, times out or is cancelled, as `run <id> ended with <outcome>: <message>`, with the
-  run's error (`name`, `message`, `code`, `stack`) in `meta.error`. Also everything reported as `scheduler:error`.
+  run's error (`name`, `message`, `code`, `stack`) in `meta.error`. Also everything reported as `scheduler:error`: its
+  error in `meta.error` and, when it wraps another one (`the store failed to record a run: disk full`), that one in
+  `meta.cause`.
 - `warn`: a run skipped because the task was busy (`overlap`) or its queue was full; a task paused by
   `pauseAfterFailures`; running tasks cancelled when `stop()`'s grace period ends.
 - `info`: `started with N task(s)`; waiting for running tasks on `stop()`; a task paused, resumed, updated, removed,
   or with no more runs scheduled.
 - `debug`: each run's start and success, each task's next run time, and other skipped runs.
 
-`consoleLogger()` shows `info` and above (`consoleLogger({ minLevel: 'debug' })` for everything) and prints a
-`meta.error.stack` below its entry.
+`consoleLogger()` shows `info` and above (`consoleLogger({ minLevel: 'debug' })` for everything) and prints the stacks
+of `meta.error` and `meta.cause` below their entry.
+
+A logger therefore sees every problem, so listeners on `run:finished` or `scheduler:error` that only log would log
+each one twice. One case never reaches the logger: when the logger itself fails, the scheduler emits
+`scheduler:error` without logging it. Keep a `scheduler:error` listener if you need to see that.
 
 ## Testing your schedules
 
