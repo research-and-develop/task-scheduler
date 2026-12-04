@@ -39,6 +39,9 @@ interface FieldRange {
     path: string;
 }
 
+// An empty string usually comes from an unset environment variable; the old scheduler read it as '*'.
+const EMPTY_FIELD = 'is an empty string; leave the field out for its default, or use "*" for every value';
+
 /**
  * Parses one cron-like field into a sorted, de-duplicated list within [min, max].
  * Accepts a number, an array of numbers, or a string of comma-separated parts,
@@ -63,6 +66,9 @@ export function parseField(input: FieldInput, { min, max, path }: FieldRange): r
     }
     if (typeof input !== 'string') {
         return invalid(path, `expected a number, a list of numbers or a string, got ${JSON.stringify(input)}`);
+    }
+    if (input.trim() === '') {
+        invalid(path, EMPTY_FIELD);
     }
 
     const values: number[] = [];
@@ -135,6 +141,9 @@ export function parseDays(input: DaysInput | undefined, path: string): readonly 
 
     const days: DayOfWeek[] = [];
     if (typeof input === 'string') {
+        if (input.trim() === '') {
+            invalid(path, EMPTY_FIELD);
+        }
         const keyword = DAY_KEYWORDS[input.trim().toLowerCase()];
         if (keyword !== undefined) {
             return sortedUnique(keyword);

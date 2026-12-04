@@ -128,6 +128,20 @@ describe('events and logging', () => {
         expect(logs).toContainEqual(expect.objectContaining({ level: 'error', task: 'a', message: expect.stringMatching(/failure: kaput/) }));
     });
 
+    it('puts the error, with its stack, in the meta of a failure log entry', async () => {
+        const { scheduler, clock, logs } = makeScheduler();
+        scheduler.add({ name: 'a', schedule: { every: '1s' }, timeout: '5s', action: () => { throw new TypeError('kaput'); } });
+        scheduler.add({ name: 'slow', schedule: { every: '1s' }, timeout: '1s', action: ctx => new Promise(r => ctx.signal.addEventListener('abort', r)) });
+        await scheduler.start();
+        await clock.advance('2s');
+        const failure = logs.find(entry => entry.task === 'a' && entry.level === 'error');
+        expect(failure?.meta).toEqual({ error: expect.objectContaining({ name: 'TypeError', message: 'kaput', stack: expect.stringContaining('kaput') }) });
+        const timeout = logs.find(entry => entry.task === 'slow' && entry.level === 'error');
+        expect(timeout?.message).toMatch(/ended with timeout/);
+        expect(timeout?.meta).toEqual({ error: expect.objectContaining({ message: expect.any(String) }) });
+        expect(logs.filter(entry => entry.level !== 'error').every(entry => entry.meta === undefined)).toBe(true);
+    });
+
     it('a failing store is reported and scheduling continues', async () => {
         const { scheduler, clock, errors } = makeScheduler({
             store: {

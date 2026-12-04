@@ -15,7 +15,7 @@ export interface SchedulerContext {
     /** Sends an entry to the logger. Never throws; a failing logger is reported as `scheduler:error`. */
     writeLog(entry: LogEntry): Promise<void>;
     /** Shorthand for scheduler-internal log lines. */
-    log(level: LogLevel, message: string, task?: string): void;
+    log(level: LogLevel, message: string, task?: string, meta?: LogEntry['meta']): void;
     /** Emits `scheduler:error` and logs it. Never throws. */
     reportError(error: unknown, task?: string): void;
 }
@@ -70,12 +70,13 @@ export function createContext(options: ResolvedOptions, isRunning: () => boolean
                 return Promise.resolve();
             }
         },
-        log(level, message, task) {
+        log(level, message, task, meta) {
             void context.writeLog({
                 time: new Date(clock.now()),
                 level,
                 message,
-                ...(task === undefined ? {} : { task })
+                ...(task === undefined ? {} : { task }),
+                ...(meta === undefined ? {} : { meta })
             });
         },
         reportError(error, task) {

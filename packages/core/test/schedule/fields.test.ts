@@ -34,6 +34,11 @@ describe('parseField', () => {
         }
     });
 
+    it.each([[''], ['  ']])('says what to do instead when given an empty string (%j), such as an unset env variable', input => {
+        expect(() => parseField(input, HOURS)).toThrow(/schedule\.hours: is an empty string; leave the field out for its default, or use "\*"/);
+        expect(() => parseDays(input, 'schedule.days')).toThrow(/schedule\.days: is an empty string; leave the field out/);
+    });
+
     it('returns frozen arrays', () => {
         expect(Object.isFrozen(parseField('1,2', HOURS))).toBe(true);
     });

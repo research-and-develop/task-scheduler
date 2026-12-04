@@ -38,7 +38,8 @@ scheduler.on('run:finished', run => {
 });
 
 await scheduler.start();
-process.on('SIGTERM', () => scheduler.stop());
+// stop() waits for running tasks. Then exit: open handles such as DB pools or sockets keep Node running.
+process.once('SIGTERM', () => scheduler.stop().finally(() => process.exit(0)));
 ```
 
 ## Schedules
@@ -187,6 +188,18 @@ const logger = {
 await ctx.log({ level: 'warn', message: 'rate limit hit', meta: { type: 'telegram' } });
 ```
 
+**The scheduler logs its own work** through the same logger, so you don't need event listeners just to log:
+- `error`: every run that fails, times out or is cancelled, as `run <id> ended with <outcome>: <message>`, with the
+  run's error (`name`, `message`, `code`, `stack`) in `meta.error`. Also everything reported as `scheduler:error`.
+- `warn`: a run skipped because the task was busy (`overlap`) or its queue was full; a task paused by
+  `pauseAfterFailures`; running tasks cancelled when `stop()`'s grace period ends.
+- `info`: `started with N task(s)`; waiting for running tasks on `stop()`; a task paused, resumed, updated, removed,
+  or with no more runs scheduled.
+- `debug`: each run's start and success, each task's next run time, and other skipped runs.
+
+`consoleLogger()` shows `info` and above (`consoleLogger({ minLevel: 'debug' })` for everything) and prints a
+`meta.error.stack` below its entry.
+
 ## Testing your schedules
 
 ```ts
@@ -218,11 +231,13 @@ Types are included. Your project needs `@types/node`, since the public types use
 | `onError(taskOrError)` | `on('run:finished', run => run.outcome !== 'success' && ...)` and `on('scheduler:error', ...)` |
 | `onLog({ type: 'telegram', ... })` | A `logger` that routes on `entry.meta.type`, with `ctx.log({ ..., meta: { type: 'telegram' } })` |
 | Single-letter days (`M`, `T`, `R`, ...) | Use 2- or 3-letter names (`Mo`, `Tue`, ...). Single letters were ambiguous. |
+| An empty field (`seconds: ''`) meant `*` | Leave the field out, or write `'*'`. An empty string now throws, so turn unset environment variables into `undefined`: `seconds: process.env.SECONDS \|\| undefined`. |
 
 `add()` names the replacement if you pass an old option such as `runAt`, `immediate` or `dependsOn`.
 
 **Behaviour that changed:**
-- Invalid schedules and tasks throw from `add()` instead of failing later.
+- Invalid schedules and tasks throw from `add()` instead of failing later. That includes an empty string in a schedule
+  field.
 - Returned and thrown errors both count as failures.
 - A run-on-start task that throws is no longer retried in a loop.
 - Delays over 24.8 days work.

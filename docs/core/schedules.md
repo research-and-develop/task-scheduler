@@ -28,6 +28,9 @@ canonical form adds as optional `from`, `until` (epoch ms) and `times`. They are
 
 A field takes a number, an array, or a string with `*`, lists (`1,15`), ranges (`9-17`) and steps (`*/15`, `10-50/10`).
 
+An empty string is rejected rather than read as `*`. When a field comes from an environment variable that may be unset,
+pass `undefined` instead (`hours: process.env.HOURS || undefined`): a missing field gets its default.
+
 ### Missing fields
 
 Fields are ordered from finest to coarsest: seconds, minutes, hours, day (`days` or `daysOfMonth`), months.

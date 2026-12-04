@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Failure log entries carry the error.** The scheduler's `error` entry for a failed, timed-out or cancelled run now has
+  the run's error (`name`, `message`, `code`, `stack`) in `meta.error`, so a logger alone can report it in full.
+- `consoleLogger()` prints a `meta.error.stack` as lines below its entry, instead of inside the `meta` object.
+- An empty string in a schedule field (`seconds: ''`, often an unset environment variable) now gets an error that says
+  to leave the field out or use `'*'`, instead of `can't read ""`.
+- **Docs:**
+  - The README lists what the scheduler logs at each level.
+  - The quick start exits the process after `stop()` on SIGTERM.
+  - The migration guide covers empty fields, which the old scheduler read as `*`.
+
 ## 0.1.0 (2026-11-30)
 
 The first release: a TypeScript rewrite of the previous JavaScript scheduler, with no runtime dependencies. Moving from

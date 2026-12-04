@@ -31,7 +31,10 @@ export interface ConsoleLoggerOptions {
     minLevel?: LogLevel;
 }
 
-/** Writes entries to the console as `<ISO time> <LEVEL> [task] message`, with `meta` appended. */
+/**
+ * Writes entries to the console as `<ISO time> <LEVEL> [task] message`, with `meta` appended.
+ * A `meta.error` with a `stack` (as on failed runs) prints its stack on the lines below.
+ */
 export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
     const min = LOG_LEVELS.indexOf(options.minLevel ?? 'info');
     return {
@@ -46,11 +49,23 @@ export function consoleLogger(options: ConsoleLoggerOptions = {}): Logger {
                 : entry.level === 'warn' ? console.warn
                 : entry.level === 'debug' ? console.debug
                 : console.info;
-            if (entry.meta === undefined) {
-                write(line);
+            const { meta, stack } = splitStack(entry.meta);
+            const text = stack === undefined ? line : `${line}\n${stack}`;
+            if (meta === undefined) {
+                write(text);
             } else {
-                write(line, entry.meta);
+                write(text, meta);
             }
         }
     };
+}
+
+/** Takes `meta.error.stack` out of `meta`, so the console prints it as lines rather than an escaped string. */
+function splitStack(meta: LogEntry['meta']): { meta: LogEntry['meta']; stack?: string } {
+    const error: unknown = meta?.['error'];
+    if (meta === undefined || typeof error !== 'object' || error === null || !('stack' in error) || typeof error.stack !== 'string') {
+        return { meta };
+    }
+    const { error: _error, ...rest } = meta;
+    return { meta: Object.keys(rest).length === 0 ? undefined : rest, stack: error.stack };
 }

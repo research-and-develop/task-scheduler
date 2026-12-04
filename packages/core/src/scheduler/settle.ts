@@ -21,7 +21,9 @@ export function settleRun(deps: SettleDeps, runtime: TaskRuntime, run: PendingRu
     if (record.outcome === 'success') {
         ctx.log('debug', `run ${record.id} succeeded in ${record.durationMs} ms`, name);
     } else {
-        ctx.log('error', `run ${record.id} ended with ${record.outcome}: ${record.error?.message ?? ''}`, name);
+        // The error (with its stack) goes in meta, so a logger alone can report it in full.
+        const meta = record.error === undefined ? undefined : { error: record.error };
+        ctx.log('error', `run ${record.id} ended with ${record.outcome}: ${record.error?.message ?? ''}`, name, meta);
     }
     ctx.events.emit('run:finished', record);
     recordRun(ctx, record);
