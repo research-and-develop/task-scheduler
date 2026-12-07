@@ -43,7 +43,7 @@
     ],
     "sideEffects": false,
     "engines": {
-        "node": ">=22.12"
+        "node": ">=24"
     },
     "publishConfig": {
         "access": "public"

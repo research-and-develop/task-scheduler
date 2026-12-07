@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Breaking
+
+- **Requires Node.js 24 or newer** (was 22.12). Node 22 reaches its end of life in April 2027, and persistence (next)
+  builds on `node:sqlite`, which works without a flag or a warning on every Node 24. On Node 22, stay on 0.1.x.
+
+### Changed
+
 - **Errors outside runs are logged in full.** The `error` log entry for anything reported as `scheduler:error` now
   has the error in `meta.error` and, when it wraps another one, that error in `meta.cause`. The cause's message is added
   to the text: `the store failed to record a run: disk full` instead of `the store failed to record a run`.

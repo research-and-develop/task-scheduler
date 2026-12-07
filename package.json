@@ -12,7 +12,7 @@
         "packages/core"
     ],
     "engines": {
-        "node": ">=22.12"
+        "node": ">=24"
     },
     "scripts": {
         "build": "tsc -b",

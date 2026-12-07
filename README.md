@@ -18,7 +18,7 @@ A zero-dependency task scheduler for Node.js, and the packages around it.
 
 ## Development
 
-Requires Node.js 24 (see `.nvmrc`). Consumers need 22.12+.
+Requires Node.js 24 (see `.nvmrc`), for development and for consumers.
 
 House rules (design rules, naming conventions, testing) are in **[AGENTS.md](AGENTS.md)**.
 

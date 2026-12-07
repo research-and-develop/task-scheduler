@@ -8,7 +8,7 @@ A zero-dependency task scheduler for Node.js, written in TypeScript.
 - **Observable:** typed events for every run, structured logging, and run history.
 - **Testable:** a fake clock lets you test your schedules in milliseconds.
 
-Requires Node.js 22.12 or newer. ESM, and also `require()`-able from CommonJS.
+Requires Node.js 24 or newer. ESM, and also `require()`-able from CommonJS.
 
 ```sh
 npm install @research-and-develop/task-scheduler

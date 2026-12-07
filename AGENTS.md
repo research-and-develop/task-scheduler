@@ -8,7 +8,7 @@ User docs and the migration guide from the old JS scheduler are in [`packages/co
 **Stack:**
 - TypeScript 7 (`tsc -b`, project references)
 - Vitest 5
-- Node 24 for development (`.nvmrc`); consumers need Node 22.12 or newer
+- Node 24 for development (`.nvmrc`); consumers need Node 24 or newer
 - ESM-only packages
 
 ## Where to look
