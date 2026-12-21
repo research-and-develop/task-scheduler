@@ -50,6 +50,7 @@ export function endSequence(
     if (completed) {
         triggerChildren(deps, runtime, final);
     }
+    deps.ctx.persist.touch();
     run.settled?.(final?.record ?? null);
 
     const limit = runtime.task.pauseAfterFailures;

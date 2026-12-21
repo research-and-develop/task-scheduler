@@ -756,7 +756,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
    - the `RunTrigger` and `SkipReason` value objects, with `run/query.ts` and `run-guards.ts` deriving from them;
    - `storeContract` moved to `src/store/contract/`;
    - `Clock.setTimer` with `{ unref }`.
-2. [ ] **Store interface and saving.**
+2. [x] **Store interface and saving.**
    - The optional methods and lease rules (B), the all-or-none check, `StoredTask`, `store/stored-task.ts`;
    - `TaskState.coveredUntil`, `openSince` and `catchUpTried` (stored, not yet used);
    - `createMemoryStateStore`;
@@ -766,12 +766,12 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
    - The restart helper.
    - Tests: contract cases, the consistency property test, failing saves (one report, then a retry), stop's order,
      and existing timer-counting tests unchanged.
-3. [ ] **Leases and the lifecycle.**
+3. [x] **Leases and the lifecycle.**
    - Claim with wait and `claimTimeout`, the renewal timer, release, and fencing;
    - every concurrency case in C;
    - `simulateCrash`.
    - Tests for each.
-4. [ ] **Restore and the start report.**
+4. [x] **Restore and the start report.**
    - E, trigger-key resets, the clock check, `STORE_INVALID`, newer entries left untouched, entries for tasks added
      later;
    - G, and the `update()` log line.
@@ -817,3 +817,22 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
 - **2026-12-21, step 1:** `storeContract` (its history part, `store/contract/runs.ts`) is exported from `/testing`
   already, so custom stores can use it before persistence ships. The state part (`state.ts`) joins it in step 2.
   `RunTrigger` and `SkipReason` became `const` objects internally; only their types are exported, as before.
+- **2026-12-21, M1 (steps 2–4):**
+  - **One commit for steps 2–4.** Saving needs a held lease (`saveTasks` checks the owner), and a save before restore
+    would overwrite stored entries with fresh state, so the three steps only work together.
+  - **Files:** `scheduler/persistence.ts` is the facade; the work is in `lease-keeper.ts` (claim with wait, renewal,
+    losing the lease), `state-saver.ts` (touch, diffing flush, retry, final save) and `restore.ts` (E). The start line
+    (G) is in `start-report.ts`. Shared lease rules for stores are in `store/lease.ts`. `persistence.ts` and
+    `stored-task.ts` stay under 250 lines this way.
+  - **The stored form also has `bounds`** (`boundsKey`), so step 5 can tell a bounds-only change at restore (F needs
+    `coveredUntil = now` then). `v` stays 1: nothing has been released with it.
+  - **The claim wait retries every 10 s,** not "or at the lease's expiry if sooner": `STORE_LOCKED` carries the expiry
+    only in its message. At most 10 s later than the plan, well inside `claimTimeout`.
+  - **No change counter for the diff:** each flush serializes every task. Fine for tens of tasks; revisit if a profile
+    says so.
+  - **The owner id** is `<host>:<pid>:<8 random hex>`, so `STORE_LOCKED` names where the holder runs without a separate
+    host and pid in `LeaseRequest`.
+  - **Every task is saved at the first flush after `start()` and on `add()`,** not only when its state changes, so the
+    store lists every task from the first start and the consistency test holds for re-added tasks.
+  - **`simulateCrash`** reaches the scheduler through a hidden method under a registered symbol, so it works across
+    copies of the package without widening the public `Scheduler` type.

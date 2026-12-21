@@ -20,6 +20,7 @@ export function pauseTask(deps: PauseDeps, runtime: TaskRuntime, reason: PauseRe
     if (runtime.state.paused !== undefined) return false;
     const name = runtime.task.name;
     runtime.state.paused = { reason, at: deps.ctx.options.clock.now() };
+    deps.ctx.persist.touch();
     deps.ctx.events.emit('task:paused', { task: name, reason });
     deps.planner.disarm(runtime);
     deps.dispatcher.dropPending(runtime, 'paused');
@@ -43,6 +44,7 @@ export function resumeTask(deps: PauseDeps, runtime: TaskRuntime): boolean {
     if (paused.reason === 'failures') {
         runtime.state.consecutiveFailures = 0;
     }
+    deps.ctx.persist.touch();
     deps.planner.arm(runtime);
     deps.ctx.events.emit('task:resumed', { task: runtime.task.name });
     deps.ctx.log('info', 'resumed', runtime.task.name);

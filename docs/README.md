@@ -5,7 +5,7 @@ for the details.
 
 | Folder | What's in it |
 |---|---|
-| [`core/`](core/) | The scheduler in depth: [schedules](core/schedules.md), [dependencies](core/dependencies.md), [retries, overlap and concurrency](core/retries-and-overlap.md), [runtime control](core/runtime-control.md) |
+| [`core/`](core/) | The scheduler in depth: [schedules](core/schedules.md), [dependencies](core/dependencies.md), [retries, overlap and concurrency](core/retries-and-overlap.md), [runtime control](core/runtime-control.md), [persistence](core/persistence.md) |
 | [`release/`](release/) | [How to release](release/releasing.md): the first publish by hand, then tags and the Release workflow |
 | [`plans/`](plans/) | One plan per piece of work, before and while it is built: `plans/YYYYMM/plan_YYYYMMDD_<slug>.md` |
 | `audits/` | Reviews of the code or the process: `audits/YYYYMM/audit_YYYYMMDD_<slug>.md` (none yet) |

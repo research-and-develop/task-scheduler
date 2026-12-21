@@ -26,7 +26,12 @@ export interface Scheduler extends SchedulerControls, AsyncDisposable {
      * Added to a running scheduler, the task is planned right away (and runs at once if `runOnStart`).
      */
     add<Args, Result>(task: TaskDefinition<Args, Result>): this;
-    /** Checks the task graph, then starts planning and running tasks. Throws if a task runs after an unknown task or tasks form a loop. */
+    /**
+     * Checks the task graph, then starts planning and running tasks. Throws if a task runs after an unknown
+     * task or tasks form a loop. With a state store, first claims the store and restores each task's state,
+     * waiting up to `claimTimeout` while another scheduler holds it (then rejects with STORE_LOCKED).
+     * A second call while starting returns the same promise.
+     */
     start(): Promise<void>;
     /** Stops planning new runs, waits up to the grace period for running ones, then cancels the rest. Safe to call more than once. */
     stop(options?: StopOptions): Promise<void>;
@@ -58,14 +63,15 @@ export interface ApiParts {
     readonly ctx: SchedulerContext;
     readonly lifecycle: Lifecycle;
     readonly controls: SchedulerControls;
-    /** Starts a task's life on a running scheduler: its startup run and its first planned run. */
+    /** Starts the life of a task added to a running scheduler: its stored state, startup run and first planned run. */
     activate(runtime: TaskRuntime): void;
+    start(): Promise<void>;
     stop(options?: StopOptions): Promise<void>;
     settled(options?: SettledOptions): Promise<void>;
 }
 
 /** The public `Scheduler` object: argument checks and state rules, delegating the work to the parts. */
-export function createApi({ ctx, lifecycle, controls, activate, stop, settled }: ApiParts): Scheduler {
+export function createApi({ ctx, lifecycle, controls, activate, start, stop, settled }: ApiParts): Scheduler {
     const { registry, events } = ctx;
 
     const scheduler: Scheduler = {
@@ -88,6 +94,7 @@ export function createApi({ ctx, lifecycle, controls, activate, stop, settled }:
                 validateGraph(new Map(registry.definitions()).set(task.name, task), [task]);
             }
             const runtime = registry.add(task, definition as TaskDefinition);
+            ctx.persist.touch();
             events.emit('task:added', snapshot(runtime));
             if (lifecycle.running) {
                 activate(runtime);
@@ -95,18 +102,7 @@ export function createApi({ ctx, lifecycle, controls, activate, stop, settled }:
             return scheduler;
         },
 
-        async start() {
-            if (lifecycle.state === 'idle') {
-                validateGraph(registry.definitions());
-            }
-            lifecycle.toRunning();
-            events.emit('scheduler:started');
-            ctx.log('info', `started with ${registry.all().length} task(s)`);
-            for (const runtime of registry.all()) {
-                activate(runtime);
-            }
-        },
-
+        start,
         stop,
         settled,
         ...controls,

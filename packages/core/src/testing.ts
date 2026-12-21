@@ -12,7 +12,25 @@ import type { Clock, Timer } from './time/clock.ts';
 import { parseDuration, type DurationInput } from './time/duration.ts';
 import type { Random } from './time/random.ts';
 
-export { storeContract, type ContractRunner } from './store/contract/runs.ts';
+import { CRASH } from './scheduler/crash.ts';
+import type { Scheduler } from './scheduler/create-scheduler.ts';
+
+export { storeContract, type ContractRunner } from './store/contract/store-contract.ts';
+export { createMemoryStateStore } from './store/memory-state-store.ts';
+
+/**
+ * Stops a scheduler the way a killed process does: every timer is cancelled and every run aborted,
+ * and nothing is saved and no lease is given back. Then advance the fake clock past the lease expiry
+ * (30 s) and start a second scheduler on the same store to test recovery. Resolves once the aborted
+ * runs have ended.
+ */
+export async function simulateCrash(scheduler: Scheduler): Promise<void> {
+    const crash = (scheduler as unknown as Record<symbol, unknown>)[CRASH];
+    if (typeof crash !== 'function') {
+        throw new TypeError('simulateCrash() takes a scheduler made by createScheduler()');
+    }
+    await (crash as () => Promise<void>)();
+}
 
 export interface FakeClock extends Clock {
     /** Moves time forward, firing due timers in order and letting async work settle after each. */

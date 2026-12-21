@@ -36,6 +36,12 @@ export interface TaskState {
     lastSuccess?: RunRecord;
     /** The final attempt of the latest completed sequence that didn't succeed. Abandoned sequences don't set it. */
     lastFailure?: RunRecord;
+    /** Every occurrence of the schedule up to this instant (epoch ms) was dealt with. Stored; used by catch-up. */
+    coveredUntil?: number;
+    /** When the earliest occurrence that started but didn't finish was due, epoch ms. Stored; used by catch-up. */
+    openSince?: number;
+    /** The occurrence the last catch-up run made up, epoch ms, so it is never made up twice. Stored; used by catch-up. */
+    catchUpTried?: number;
 }
 
 /** The state of a task that has never run. */

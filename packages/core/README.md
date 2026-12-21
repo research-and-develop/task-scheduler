@@ -146,6 +146,7 @@ const scheduler = createScheduler({
     logger,             // default consoleLogger() (info and above); silentLogger to mute
     store,              // run history; default in-memory, historyLimit runs per task (default 100)
     gracePeriod: '30s', // how long stop() waits for running tasks before cancelling them
+    claimTimeout: '2m', // with a state store: how long start() waits while another scheduler holds it
     maxConcurrent: 4,   // at most this many runs at once across all tasks; the rest wait (default: no limit)
     clock, random, createId // injectable for tests
 });
@@ -153,7 +154,7 @@ const scheduler = createScheduler({
 
 **Methods:**
 - `add(task)`: chainable. Throws on invalid input or a duplicate name.
-- `start()`: checks that every `after` names an existing task and that there are no loops, then starts.
+- `start()`: checks that every `after` names an existing task and that there are no loops, then starts. With a state store, it first claims the store and restores each task's state.
 - `stop({ gracePeriod })`: stops planning, waits for running tasks, then cancels the rest (`outcome: 'cancelled'`). Also available as `await using scheduler = ...`.
 - `get(name)` and `list()`: snapshots with `status` (`idle`, `queued`, `running`, `retrying`, `paused`, `done`, `disabled`), the task's settings, `runCount`, `consecutiveFailures`, `pause`, `nextRunAt`, `lastRun`, `lastSuccess` and `lastFailure`. `describeTrigger(snapshot.trigger)` gives "every 5 minutes" or "after load (when it failed)".
 - `history({ task, outcome, trigger, since, before, limit, cursor })`: one page `{ runs, next? }` of finished runs, newest first. Pass `next` as `cursor` for the page after. More in [docs/core/runtime-control.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/runtime-control.md#history).
@@ -194,9 +195,10 @@ await ctx.log({ level: 'warn', message: 'rate limit hit', meta: { type: 'telegra
   error in `meta.error` and, when it wraps another one (`the store failed to record a run: disk full`), that one in
   `meta.cause`.
 - `warn`: a run skipped because the task was busy (`overlap`) or its queue was full; a task paused by
-  `pauseAfterFailures`; running tasks cancelled when `stop()`'s grace period ends.
-- `info`: `started with N task(s)`; waiting for running tasks on `stop()`; a task paused, resumed, updated, removed,
-  or with no more runs scheduled.
+  `pauseAfterFailures`; running tasks cancelled when `stop()`'s grace period ends; with a state store, each restored
+  pause, and stored times later than now.
+- `info`: `started with N task(s)` (with a state store, what was restored and when it was saved); waiting for the store
+  or for running tasks; a task paused, resumed, updated, removed, or with no more runs scheduled.
 - `debug`: each run's start and success, each task's next run time, and other skipped runs.
 
 `consoleLogger()` shows `info` and above (`consoleLogger({ minLevel: 'debug' })` for everything) and prints the stacks
@@ -205,6 +207,21 @@ of `meta.error` and `meta.cause` below their entry.
 A logger therefore sees every problem, so listeners on `run:finished` or `scheduler:error` that only log would log
 each one twice. One case never reaches the logger: when the logger itself fails, the scheduler emits
 `scheduler:error` without logging it. Keep a `scheduler:error` listener if you need to see that.
+
+## Keeping state across restarts
+
+A **state store** keeps each task's state, not just its run history: pauses (including `pauseAfterFailures`), run
+counts and `times`, failure streaks, and the last runs. After a restart or a deploy, tasks carry on where they were.
+
+- **The code's definition wins.** The schedule, options and `update()` changes come from your code at every start.
+  Only state is restored. A task whose trigger changed in the code starts its schedule counts over.
+- **One scheduler per store.** The scheduler holds a lease on the store, renewed every 10 s. A second one waits in
+  `start()` (up to `claimTimeout`) until the first stops, or until 30 s after it crashed.
+- **Saved as it changes,** moments after each change, and once more at `stop()`.
+
+A file store built into the package and a SQLite store are on the way. Until then, any `Store` with `claim`, `renew`,
+`saveTasks` and `release` is a state store; see
+[docs/core/persistence.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/persistence.md).
 
 ## Testing your schedules
 
@@ -226,6 +243,9 @@ import { storeContract } from '@research-and-develop/task-scheduler/testing';
 
 storeContract({ describe, it }, () => new MyStore());
 ```
+
+To test recovery, `createMemoryStateStore()` is a state store in memory, and `simulateCrash(scheduler)` stops a
+scheduler the way a killed process does: nothing saved, no lease given back.
 
 ## TypeScript
 

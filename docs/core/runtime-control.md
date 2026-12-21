@@ -137,9 +137,9 @@ it (unknown parents, loops). If anything throws, nothing changes.
 - **During an incident:** a longer `timeout`, or no retries for a while, from an admin endpoint.
 
 **A change lasts until the process restarts.** At every start, the definition your code passes to `add()` applies
-again. This stays true once persistence arrives: an action can't be stored, `args` may not be JSON, and a stored
+again, even with a [state store](persistence.md): an action can't be stored, `args` may not be JSON, and a stored
 change would silently override the code you just deployed. Pauses are different: they are state, not definition,
-and persistence keeps them.
+and a state store keeps them.
 
 **To make a change outlive a restart,** keep it where your code reads its settings, and build the definition from
 there:

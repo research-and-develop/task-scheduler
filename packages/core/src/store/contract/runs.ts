@@ -1,20 +1,10 @@
-/**
- * The behaviour every `Store` must have, as a plain function so any test runner can run it:
- * `storeContract({ describe, it }, () => new MyStore())`. It asserts with `node:assert/strict` and
- * imports nothing else, so it stays free of test-framework dependencies. Exported from `/testing`
- * for third-party stores.
- */
+/** The history part of the store contract: recording, filtering and paging runs. */
 import assert from 'node:assert/strict';
 import { ErrorCode } from '../../errors.ts';
 import type { StoreQuery } from '../../run/query.ts';
 import type { RunOutcome, RunRecord, RunTrigger } from '../../run/types.ts';
 import type { Store, StorePage } from '../store.ts';
-
-/** The two functions of a test runner the contract uses. Vitest, Jest and `node:test` all fit. */
-export interface ContractRunner {
-    describe(name: string, body: () => void): void;
-    it(name: string, body: () => Promise<void> | void): void;
-}
+import type { ContractRunner } from './store-contract.ts';
 
 /** Makes run records; `startedAt` counts up one minute per run unless given. */
 function runFactory() {
@@ -38,12 +28,7 @@ function runFactory() {
     };
 }
 
-/**
- * Registers the store contract's tests with `runner`. `createStore` makes a new, empty store for each
- * test. Assertions check error `.code`, never `instanceof`, so a store built against another copy of
- * core still passes.
- */
-export function storeContract({ describe, it }: ContractRunner, createStore: () => Store | Promise<Store>): void {
+export function runsContract({ describe, it }: ContractRunner, createStore: () => Store | Promise<Store>): void {
     const setup = async (records: readonly RunRecord[]) => {
         const store = await createStore();
         for (const record of records) await store.recordRun(record);
@@ -52,7 +37,7 @@ export function storeContract({ describe, it }: ContractRunner, createStore: () 
         return { store, list, ids };
     };
 
-    describe('store contract', () => {
+    describe('store contract: history', () => {
         it('lists newest recorded first, even when start times tie or run backwards', async () => {
             const run = runFactory();
             const same = Date.UTC(2026, 0, 1);

@@ -4,6 +4,18 @@
 
 ### Added
 
+- **Task state can survive restarts.** A state store (a `Store` with `claim`, `renew`, `saveTasks` and `release`)
+  keeps pauses, run counts, `times`, failure streaks and last runs. `start()` restores them; changes are saved as
+  they happen and once more at `stop()`. The code's definition still wins: only state is restored, and a task whose
+  trigger changed starts its schedule counts over.
+- **One scheduler per store,** through a lease renewed every 10 s. A second scheduler waits in `start()` for up to the
+  new `claimTimeout` option (default `'2m'`), then rejects with `STORE_LOCKED`. A scheduler that loses its lease
+  reports `STORE_LOCKED`, cancels its runs and stops at once.
+- New error codes `STORE_LOCKED` and `STORE_INVALID` (a stored entry that can't be read, or was written by a newer
+  version).
+- `/testing`: `createMemoryStateStore()` and `simulateCrash(scheduler)`, and `storeContract` checks the state rules
+  too.
+- `start()` called again while it waits for the store returns the same promise.
 - **`storeContract` in `/testing`:** the tests every `Store` must pass (ordering, filters, paging, cursors), for
   anyone writing their own store. It takes the runner's `describe` and `it`, so it works with Vitest, Jest or
   `node:test`.

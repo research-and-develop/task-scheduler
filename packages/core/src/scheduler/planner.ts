@@ -73,6 +73,7 @@ export class Planner {
             runtime.nextRunAt = undefined;
             runtime.state.lastScheduledFor = at;
             runtime.state.occurrences++;
+            this.#ctx.persist.touch();
             this.#onDue(runtime, at);
             if (schedule.kind !== 'interval') {
                 this.arm(runtime);

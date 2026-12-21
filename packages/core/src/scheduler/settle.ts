@@ -18,6 +18,7 @@ export function settleRun(deps: SettleDeps, runtime: TaskRuntime, run: PendingRu
     const name = runtime.task.name;
     runtime.state.runCount++;
     runtime.state.lastRun = record;
+    ctx.persist.touch();
     if (record.outcome === 'success') {
         ctx.log('debug', `run ${record.id} succeeded in ${record.durationMs} ms`, name);
     } else {
@@ -94,6 +95,7 @@ function recordRun(ctx: SchedulerContext, record: RunRecord): void {
     try {
         const pending = ctx.options.store.recordRun(record);
         if (pending instanceof Promise) {
+            ctx.persist.track(pending);
             pending.catch(report);
         }
     } catch (error) {

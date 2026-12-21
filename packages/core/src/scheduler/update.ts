@@ -87,8 +87,11 @@ export function updateTask(deps: UpdateDeps, name: string, patch: unknown): Task
         replan(planner, runtime);
     }
 
+    ctx.persist.touch();
     const updated = snapshot(runtime);
     ctx.events.emit('task:updated', updated);
-    ctx.log('info', change === 'none' ? 'updated' : `updated; ${change === 'trigger' ? 'new trigger' : 'new bounds'}`, name);
+    const what = change === 'none' ? 'updated' : `updated; ${change === 'trigger' ? 'new trigger' : 'new bounds'}`;
+    // The code's definition applies again at every start (decision 2 of the persistence plan).
+    ctx.log('info', ctx.persist.enabled ? `${what}; the change lasts until restart` : what, name);
     return updated;
 }

@@ -7,11 +7,27 @@ import type { RunError } from '../run/types.ts';
 import { TaskRegistry } from './registry.ts';
 import type { ResolvedOptions } from './options.ts';
 
+/** How the scheduler's parts tell persistence about changes. Does nothing without a state store. */
+export interface PersistHooks {
+    /** Whether task state is saved: the store is a state store. */
+    readonly enabled: boolean;
+    /** Task state changed: save it soon. Cheap; call it wherever `TaskState` changes. */
+    touch(): void;
+    /** A history write in progress, which `stop()` waits for before the final save. */
+    track(write: Promise<unknown>): void;
+    /** A task was removed: its stored entry goes in the next save. */
+    removed(name: string): void;
+}
+
+/** The hooks of a scheduler whose store keeps history only. */
+export const NO_PERSISTENCE: PersistHooks = Object.freeze({ enabled: false, touch() {}, track() {}, removed() {} });
+
 /** What the scheduler's parts share: options, tasks, events, and safe ways to log and report errors. */
 export interface SchedulerContext {
     readonly options: ResolvedOptions;
     readonly registry: TaskRegistry;
     readonly events: TypedEmitter<SchedulerEventMap>;
+    readonly persist: PersistHooks;
     /** Whether new runs may start. */
     isRunning(): boolean;
     /** Sends an entry to the logger. Never throws; a failing logger is reported as `scheduler:error`. */
@@ -42,7 +58,11 @@ function errorEntry(error: Error): { message: string; meta: LogEntry['meta'] } {
     return { message: `${error.message}: ${reason.message}`, meta: { error: toRunError(error), cause: reason } };
 }
 
-export function createContext(options: ResolvedOptions, isRunning: () => boolean): SchedulerContext {
+export function createContext(
+    options: ResolvedOptions,
+    isRunning: () => boolean,
+    persist: PersistHooks = NO_PERSISTENCE
+): SchedulerContext {
     const { logger, clock } = options;
 
     // Last-resort logging for failures inside error reporting itself: never emits, never throws.
@@ -76,6 +96,7 @@ export function createContext(options: ResolvedOptions, isRunning: () => boolean
         options,
         registry: new TaskRegistry(),
         events,
+        persist,
         isRunning,
         writeLog(entry) {
             try {

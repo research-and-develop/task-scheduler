@@ -29,7 +29,11 @@ export const ErrorCode = {
     /** A run was cancelled: the scheduler stopped, or `cancel(runId)` was called. */
     CANCELLED: 'CANCELLED',
     /** Something outside a run failed (store, logger, event listener). */
-    INTERNAL: 'INTERNAL'
+    INTERNAL: 'INTERNAL',
+    /** Another scheduler holds the store's lease, or took it over from this one. */
+    STORE_LOCKED: 'STORE_LOCKED',
+    /** The store's data can't be read, or was written by a newer version of the scheduler. */
+    STORE_INVALID: 'STORE_INVALID'
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

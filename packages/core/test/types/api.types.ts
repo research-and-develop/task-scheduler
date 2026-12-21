@@ -31,9 +31,13 @@ import {
     type TaskDefinition,
     systemClock,
     type Clock,
-    type TimerOptions
+    type TimerOptions,
+    type LeaseRequest,
+    type StoreClaim,
+    type StoredTask,
+    ErrorCode
 } from '../../src/index.ts';
-import { storeContract, type ContractRunner } from '../../src/testing.ts';
+import { createMemoryStateStore, simulateCrash, storeContract, type ContractRunner } from '../../src/testing.ts';
 
 const scheduler = createScheduler();
 
@@ -220,3 +224,25 @@ const runner: ContractRunner = { describe: (_name, body) => body(), it: () => {}
 storeContract(runner, () => store);
 // @ts-expect-error: createStore must return a store
 storeContract(runner, () => 1);
+
+// State stores: the four optional methods, sync or async
+const stateStore: Store = {
+    recordRun() {},
+    listRuns: () => ({ runs: [] }),
+    claim: async (request: LeaseRequest): Promise<StoreClaim> => ({ tasks: [], location: request.owner }),
+    renew() {},
+    saveTasks(_request: LeaseRequest, put: readonly StoredTask[], remove: readonly string[]) {
+        void [put, remove];
+    },
+    release: async () => {}
+};
+const persistent = createScheduler({ store: stateStore, claimTimeout: '30s' });
+createScheduler({ store: createMemoryStateStore({ historyLimit: 10 }) });
+void simulateCrash(persistent);
+const lockedCode: string = ErrorCode.STORE_LOCKED + ErrorCode.STORE_INVALID;
+void lockedCode;
+// @ts-expect-error: claimTimeout takes a duration
+createScheduler({ claimTimeout: true });
+// @ts-expect-error: a stored task's name is a string
+const badTask: StoredTask = { name: 1, state: {} };
+void badTask;

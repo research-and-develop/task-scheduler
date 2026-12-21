@@ -147,6 +147,7 @@ export function createControls({ ctx, lifecycle, planner, dispatcher }: ControlD
             planner.disarm(runtime);
             dispatcher.dropPending(runtime);
             registry.remove(name);
+            ctx.persist.removed(name);
             dispatcher.waiters.poke();
             events.emit('task:removed', { task: name });
             ctx.log('info', 'removed', name);
