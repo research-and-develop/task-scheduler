@@ -24,6 +24,9 @@ const open = (options: Partial<ConstructorParameters<typeof SqliteStore>[0]> = {
 storeContract({ describe, it }, () => open());
 describe('with flush: false', () => storeContract({ describe, it }, () => open({ flush: false })));
 describe("on ':memory:'", () => storeContract({ describe, it }, () => open({ path: ':memory:' })));
+describe("shared with an application's tables, in rollback-journal mode", () =>
+    storeContract({ describe, it }, () => open({ path: appDatabase(), shared: true }))
+);
 
 const T0 = Date.UTC(2026, 0, 1);
 const as = (owner: string, now = T0): LeaseRequest => ({ owner, now, expiresAfterMs: 30_000 });
@@ -96,7 +99,7 @@ describe('SqliteStore', () => {
         const path = freshPath();
         open({ path }).listRuns({ limit: 1 });
         const db = new DatabaseSync(path);
-        db.prepare('INSERT INTO tasks (name, state) VALUES (?, ?)').run('broken', '{ not json');
+        db.prepare('INSERT INTO task_scheduler_tasks (name, state) VALUES (?, ?)').run('broken', '{ not json');
         db.close();
         expect(open({ path }).claim(as('a')).tasks).toEqual([{ name: 'broken', state: '{ not json' }]);
     });
@@ -107,7 +110,7 @@ describe('SqliteStore', () => {
         store.claim(as('a'));
         store.saveTasks(as('a'), [{ name: 'x', state: 1 }], []);
         const reader = new DatabaseSync(path, { readOnly: true });
-        expect(reader.prepare('SELECT name FROM tasks').all()).toEqual([expect.objectContaining({ name: 'x' })]);
+        expect(reader.prepare('SELECT name FROM task_scheduler_tasks').all()).toEqual([expect.objectContaining({ name: 'x' })]);
         expect(reader.prepare('PRAGMA journal_mode').get()).toEqual(expect.objectContaining({ journal_mode: 'wal' }));
         reader.close();
     });
@@ -125,21 +128,29 @@ describe('SqliteStore: files it cannot use', () => {
         const path = freshPath();
         mkdirFor(path);
         const db = new DatabaseSync(path);
-        db.exec('PRAGMA user_version = 2');
+        db.exec("CREATE TABLE task_scheduler_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO task_scheduler_meta VALUES ('schema_version', '2')");
         db.close();
         expect(() => open({ path }).claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, 'was written by a newer version of the store (schema version 2'));
         const check = new DatabaseSync(path);
-        expect(check.prepare('PRAGMA user_version').get()).toEqual(expect.objectContaining({ user_version: 2 }));
+        expect(tables(check)).toEqual(['task_scheduler_meta']);
         check.close();
     });
 
-    it('refuses a database that holds other tables', () => {
+    it('refuses a database that holds other tables unless shared: true', () => {
+        expect(() => open({ path: appDatabase() }).claim(as('a'))).toThrow(
+            code(ErrorCode.STORE_INVALID, "holds other tables (customers); pass shared: true to keep the scheduler's tables alongside them")
+        );
+    });
+
+    it('refuses task-scheduler tables without a schema version', () => {
         const path = freshPath();
         mkdirFor(path);
         const db = new DatabaseSync(path);
-        db.exec('CREATE TABLE customers (id INTEGER)');
+        db.exec('CREATE TABLE task_scheduler_tasks (name TEXT)');
         db.close();
-        expect(() => open({ path }).claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, "isn't a task-scheduler store (it has other tables: customers)"));
+        expect(() => open({ path, shared: true }).claim(as('a'))).toThrow(
+            code(ErrorCode.STORE_INVALID, 'has task-scheduler tables (task_scheduler_tasks) but no schema version in task_scheduler_meta')
+        );
     });
 
     it('reports a database another connection is writing as INTERNAL, after a short wait', () => {
@@ -159,6 +170,61 @@ describe('SqliteStore: files it cannot use', () => {
         store.renew(as('a', T0 + 10_000));
     });
 });
+
+describe("SqliteStore: shared with an application's database", () => {
+    it("adds only task_scheduler_ tables, and leaves the application's tables, user_version and journal mode alone", () => {
+        const path = appDatabase();
+        const store = open({ path, shared: true });
+        store.claim(as('a'));
+        store.saveTasks(as('a'), [{ name: 'x', state: 1 }], []);
+        store.recordRun(run('x'));
+        store.release('a');
+        store.close();
+        const db = new DatabaseSync(path);
+        expect(tables(db)).toEqual([
+            'customers',
+            'task_scheduler_lease',
+            'task_scheduler_meta',
+            'task_scheduler_runs',
+            'task_scheduler_tasks'
+        ]);
+        expect(db.prepare('SELECT name FROM customers').all()).toEqual([expect.objectContaining({ name: 'Ada' })]);
+        expect(db.prepare('PRAGMA user_version').get()).toEqual(expect.objectContaining({ user_version: 7 }));
+        expect(db.prepare('PRAGMA journal_mode').get()).toEqual(expect.objectContaining({ journal_mode: 'delete' }));
+        db.close();
+        expect(open({ path, shared: true }).claim(as('b')).tasks).toEqual([{ name: 'x', state: 1 }]);
+    });
+
+    it('keeps a database the application put in WAL mode in WAL mode, with an application connection open', async () => {
+        const path = appDatabase('wal');
+        const app = new DatabaseSync(path);
+        try {
+            const store = open({ path, shared: true });
+            store.claim(as('a'));
+            app.prepare('INSERT INTO customers (name) VALUES (?)').run('Grace');
+            store.recordRun(run('x', 'one'));
+            expect((await store.listRuns({ limit: 5 })).runs.map(r => r.id)).toEqual(['one']);
+            expect(app.prepare('SELECT count(*) AS n FROM customers').get()).toEqual({ n: 2 });
+            expect(app.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });
+        } finally {
+            app.close();
+        }
+    });
+});
+
+/** A database an application made: a customers table with one row, user_version 7, and the given journal mode. */
+function appDatabase(journalMode = 'delete'): string {
+    const path = freshPath();
+    mkdirFor(path);
+    const db = new DatabaseSync(path);
+    db.exec(`PRAGMA journal_mode = ${journalMode}; PRAGMA user_version = 7; CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);`);
+    db.prepare('INSERT INTO customers (name) VALUES (?)').run('Ada');
+    db.close();
+    return path;
+}
+
+const tables = (db: DatabaseSync) =>
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' ORDER BY name").all().map(row => row.name);
 
 /** The store creates its directory itself; raw connections in these tests need it first. */
 function mkdirFor(path: string): void {

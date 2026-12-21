@@ -892,8 +892,11 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
     makes the lease look older, as with `FileStore`'s modification-time renewals. A simulated day with a renewal every
     10 s went from 15.4 s to 0.6 s.
   - **`flush: false`** (`NORMAL` for every commit), as in `FileStore`, and **`':memory:'`** as a path, for tests.
-  - **A database with other tables is refused** (STORE_INVALID), so pointing the store at an application's database
-    can't mix the two. The file's directory is created if missing.
+  - **Every table and index starts with `task_scheduler_`**, and the schema version lives in `task_scheduler_meta`
+    instead of `PRAGMA user_version` (an application's migrations use that). A database with other tables is refused
+    (STORE_INVALID) unless the store is given `shared: true`, which keeps its tables next to an application's. A
+    shared database keeps the journal mode the application chose, and outside WAL every commit is flushed: there an
+    unflushed commit can corrupt the file, application data included. The file's directory is created if missing.
   - `check-packages.ts` skips comments, since the package's doc comment shows an example import; the new
     `package-imports` guard checks sources and tests.
 - **2026-12-21, M4 steps 11–12:** the smoke test also restarts across two processes on both stores. The store-sqlite

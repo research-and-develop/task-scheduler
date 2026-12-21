@@ -37,12 +37,36 @@ works is in
 new SqliteStore({
     path: './data/scheduler.db', // created with its directory if missing; ':memory:' for tests
     historyLimit: 1000,          // finished runs kept per task (default 1000)
-    flush: true                  // flush every save to disk (default); false for tests and data you can lose
+    flush: true,                 // flush every save to disk (default); false for tests and data you can lose
+    shared: false                // true to keep the scheduler's tables in a database that has others (below)
 });
 ```
 
 - `store.path`: the database file, resolved.
 - `store.close()`: closes the connection. Safe to call twice; using the store again reopens it.
+
+## In your application's database
+
+Every table the store creates starts with `task_scheduler_` (`task_scheduler_tasks`, `task_scheduler_runs`,
+`task_scheduler_lease`, `task_scheduler_meta`). By default the store wants a file of its own and refuses one that
+holds other tables, so it can't be pointed at the wrong file by mistake. To keep the scheduler's tables in your
+application's database, say so:
+
+```ts
+const store = new SqliteStore({ path: './data/app.db', shared: true });
+```
+
+The store opens its own connection, touches only its own tables, and keeps its schema version in
+`task_scheduler_meta`, so `PRAGMA user_version` stays yours for your migrations. It does leave the journal mode as
+your application set it:
+- **Use WAL if you can** (`PRAGMA journal_mode = WAL`, once; the setting stays in the file). Without it, a write by
+  your application blocks the scheduler's reads and the other way round, and every commit of the store is flushed
+  (`flush: false` then has no effect), because outside WAL an unflushed commit can corrupt the file in a power cut.
+- **Keep your write transactions short.** The store waits up to 250 ms for one to finish, then fails that call; a
+  failed renewal or save is reported through `scheduler:error` and tried again. Remember the wait blocks the event
+  loop when your application shares the process.
+- **Back up and reset the file as your application's.** Resetting the scheduler means deleting its rows, not the
+  file.
 
 ## Why SQLite
 
@@ -65,10 +89,11 @@ production:
 - **Saves are flushed to disk** (`synchronous = FULL`), so a save survives a power cut. Lease renewals and history
   records aren't, which in WAL mode can lose the last few of them in a power cut but never corrupts the file.
 - **Errors:** a file that isn't a SQLite database, one written by a newer version of this package, or a database that
-  holds other tables makes `start()` reject with `STORE_INVALID`. Anything else, including a database another
+  holds other tables (without `shared: true`) makes `start()` reject with `STORE_INVALID`. Anything else, including a database another
   connection is writing, is `INTERNAL`, reported through `scheduler:error` and tried again.
-- **Resetting:** with the scheduler stopped, `DELETE FROM tasks WHERE name = 'report'` resets one task; deleting the
-  file (with its `-wal` and `-shm`) resets everything.
+- **Resetting:** with the scheduler stopped, `DELETE FROM task_scheduler_tasks WHERE name = 'report'` resets one
+  task. Deleting the file (with its `-wal` and `-shm`) resets everything; in a shared database, drop the
+  `task_scheduler_` tables instead.
 
 ## Versions
 

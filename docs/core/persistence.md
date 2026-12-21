@@ -127,7 +127,7 @@ seconds.
 | `MemoryStore` (the default) | History only, in memory | Anything that may forget its state at a restart |
 | `createMemoryStateStore()` from `/testing` | State and history, in memory | Tests of restarts and recovery, with `simulateCrash` |
 | `FileStore` (core) | State and history in a directory: three files | A single small service; nothing extra to install |
-| `SqliteStore` ([store-sqlite](https://github.com/research-and-develop/task-scheduler/tree/master/packages/store-sqlite)) | State and history in one SQLite file | Production: no gap in the lease check, readers never block it, indexed history |
+| `SqliteStore` ([store-sqlite](https://github.com/research-and-develop/task-scheduler/tree/master/packages/store-sqlite)) | State and history in one SQLite file, its own or your application's (`shared: true`) | Production: no gap in the lease check, readers never block it, indexed history |
 
 Both `FileStore` and `SqliteStore` are safe for one scheduler, and both take `flush: false` for tests. Any `Store` of
 your own with the four state methods below works too.

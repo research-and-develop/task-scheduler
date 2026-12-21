@@ -6,6 +6,7 @@ import {
     type StoreQuery
 } from '@research-and-develop/task-scheduler';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { TABLES } from './schema.ts';
 
 /** `s:<seq>`: the runs recorded before row seq. */
 const CURSOR = /^s:(\d{1,15})$/;
@@ -13,7 +14,7 @@ const CURSOR = /^s:(\d{1,15})$/;
 /** Inserts the run and deletes the task's rows beyond the newest `limit`. Runs inside the caller's transaction. */
 export function insertRun(db: DatabaseSync, run: RunRecord, limit: number): void {
     const started = Date.parse(run.startedAt);
-    db.prepare('INSERT INTO runs (task, outcome, trigger, started_ms, record) VALUES (?, ?, ?, ?, ?)').run(
+    db.prepare(`INSERT INTO ${TABLES.runs} (task, outcome, trigger, started_ms, record) VALUES (?, ?, ?, ?, ?)`).run(
         run.task,
         run.outcome ?? null,
         run.trigger,
@@ -21,7 +22,7 @@ export function insertRun(db: DatabaseSync, run: RunRecord, limit: number): void
         JSON.stringify(run)
     );
     db.prepare(
-        'DELETE FROM runs WHERE task = ? AND seq <= (SELECT seq FROM runs WHERE task = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)'
+        `DELETE FROM ${TABLES.runs} WHERE task = ? AND seq <= (SELECT seq FROM ${TABLES.runs} WHERE task = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)`
     ).run(run.task, run.task, limit);
 }
 
@@ -40,7 +41,7 @@ export function selectRuns(db: DatabaseSync, query: StoreQuery): StorePage {
     if (query.trigger !== undefined) add('trigger = ?', query.trigger);
     if (query.since !== undefined) add('started_ms >= ?', query.since);
     if (query.before !== undefined) add('started_ms < ?', query.before);
-    const sql = `SELECT seq, record FROM runs ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY seq DESC LIMIT ?`;
+    const sql = `SELECT seq, record FROM ${TABLES.runs} ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY seq DESC LIMIT ?`;
     // One row more than asked tells whether older matching runs exist.
     const rows = db.prepare(sql).all(...params, query.limit + 1) as { seq: number; record: string }[];
     const page = rows.slice(0, query.limit);
