@@ -129,8 +129,27 @@ it (unknown parents, loops). If anything throws, nothing changes.
 **Errors:** `UNKNOWN_TASK`; `INVALID_STATE` while stopping or stopped; `INVALID_ARGUMENT` for a malformed patch;
 `INVALID_TASK` or `ScheduleError` from validation; `UNKNOWN_PARENT` or `DEPENDENCY_CYCLE` from the graph check.
 
-> **In memory only until Phase 3.** `update()` changes the running process. Which definition wins after a restart,
-> the code's or a stored change, is decided with persistence.
+**When to use it:** to change a task while the process runs, without a deploy.
+- **The app adapts itself:** a polling task hits a rate limit (HTTP 429), so the code calls
+  `update('poll', { schedule: { every: '10m' } })`, and sets `'1m'` back once the API recovers.
+- **Live configuration:** the app watches a config source (a database, remote config, a feature flag) and applies
+  each change as it arrives.
+- **During an incident:** a longer `timeout`, or no retries for a while, from an admin endpoint.
+
+**A change lasts until the process restarts.** At every start, the definition your code passes to `add()` applies
+again. This stays true once persistence arrives: an action can't be stored, `args` may not be JSON, and a stored
+change would silently override the code you just deployed. Pauses are different: they are state, not definition,
+and persistence keeps them.
+
+**To make a change outlive a restart,** keep it where your code reads its settings, and build the definition from
+there:
+
+```ts
+const every = (await settings.get('poll.every')) ?? '1m';   // your own config source
+scheduler.add({ name: 'poll', schedule: { every }, action: poll });
+
+settings.onChange('poll.every', value => scheduler.update('poll', { schedule: { every: value } }));
+```
 
 ## `remove(name)`
 

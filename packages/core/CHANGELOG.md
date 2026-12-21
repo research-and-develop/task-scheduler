@@ -21,7 +21,9 @@
   has the error in `meta.error` and, when it wraps another one, that error in `meta.cause`. The cause's message is added
   to the text: `the store failed to record a run: disk full` instead of `the store failed to record a run`.
 - `consoleLogger()` also prints a `meta.cause` stack, after `Caused by:`.
-- **Docs:** the README says which event listeners are still worth keeping once a logger sees every problem.
+- **Docs:**
+  - The README says which event listeners are still worth keeping once a logger sees every problem.
+  - `update()`: when to use it, why a change lasts only until restart, and how to keep one in your own config.
 
 ## 0.1.1 (2026-12-04)
 
