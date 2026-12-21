@@ -130,4 +130,23 @@ describe('normalizeTask', () => {
             expect(error).toMatchObject({ task: 'my-task' });
         }
     });
+
+    it('keeps catchUp and catchUpWithin only when given, on scheduled tasks', () => {
+        expect(normalizeTask({ name: 'x', schedule: { hours: 3 }, action }).catchUp).toBeUndefined();
+        expect(normalizeTask({ name: 'x', schedule: { hours: 3 }, catchUp: 'skip', action })).toMatchObject({ catchUp: 'skip' });
+        expect(normalizeTask({ name: 'x', schedule: { hours: 3 }, catchUp: 'once', catchUpWithin: '6h', action })).toMatchObject({
+            catchUp: 'once',
+            catchUpWithinMs: 6 * 3_600_000
+        });
+    });
+
+    it.each<[unknown, RegExp]>([
+        [{ name: 'x', after: 'a', catchUp: 'once', action }, /"catchUp" only applies to tasks with a "schedule"/],
+        [{ name: 'x', after: 'a', catchUpWithin: '1h', action }, /"catchUpWithin" only applies to tasks with a "schedule"/],
+        [{ name: 'x', schedule: { hours: 3 }, catchUp: 'all', action }, /"catchUp" must be one of "skip", "once", got "all"/],
+        [{ name: 'x', schedule: { hours: 3 }, catchUpWithin: '1h', action }, /"catchUpWithin" limits what catchUp: "once" makes up/],
+        [{ name: 'x', schedule: { hours: 3 }, catchUp: 'skip', catchUpWithin: '1h', action }, /add catchUp: "once"/],
+        [{ name: 'x', schedule: { hours: 3 }, catchUp: 'once', catchUpWithin: 'soon', action }, /catchUpWithin/],
+        [{ name: 'x', schedule: { hours: 3 }, catchUp: 'once', catchUpWithin: 0, action }, /at least 1 millisecond/]
+    ])('rejects catch-up options %#', (definition, message) => rejects(definition, message));
 });

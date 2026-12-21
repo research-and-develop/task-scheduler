@@ -7,6 +7,7 @@
  * - `every` intervals are elapsed milliseconds and ignore DST.
  */
 import { describe, expect, it } from 'vitest';
+import { firstMissed } from '../../src/schedule/missed.ts';
 import { nextRunAt } from '../../src/schedule/next-run.ts';
 import { parseSchedule } from '../../src/schedule/parse.ts';
 import { local, wall } from '../helpers/local.ts';
@@ -124,6 +125,24 @@ describe(`DST behaviour in ${zone}`, () => {
         // Starting inside the second pass of the repeated hour also skips to tomorrow.
         const insideSecondPass = first + fall!.gapMs - 60_000;
         expect(wall(nextRunAt(schedule, { after: insideSecondPass }, env))).toBe(wall(local(y, m, d + 1, h, mi)));
+    });
+
+    itIf(spring !== undefined)('a daily time inside the spring-forward gap is missed once, at the shifted instant', () => {
+        const [y, m, d] = spring!.day;
+        const [h, mi] = spring!.missing;
+        const schedule = parseSchedule({ hours: h, minutes: mi });
+        const cursor = { after: local(y, m, d - 1, 12) };
+        expect(wall(firstMissed(schedule, cursor, local(y, m, d, 12), env))).toBe(spring!.runsAt);
+        expect(firstMissed(schedule, cursor, local(y, m, d, 1), env)).toBeNull();
+    });
+
+    itIf(fall !== undefined)('a repeated time that already ran is not missed again in its second pass', () => {
+        const [y, m, d] = fall!.day;
+        const [h, mi] = fall!.repeated;
+        const schedule = parseSchedule({ hours: h, minutes: mi });
+        const first = local(y, m, d, h, mi);
+        expect(firstMissed(schedule, { after: first, last: first }, first + fall!.gapMs + 60_000, env)).toBeNull();
+        expect(wall(firstMissed(schedule, { after: local(y, m, d, 0) }, first + fall!.gapMs, env))).toBe(wall(first));
     });
 
     it('intervals ignore DST: always exactly the elapsed time', () => {

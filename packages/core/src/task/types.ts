@@ -2,6 +2,7 @@ import type { LogLevel } from '../log/logger.ts';
 import type { RunSummary, RunTrigger } from '../run/types.ts';
 import type { Schedule, ScheduleInput } from '../schedule/types.ts';
 import type { DurationInput } from '../time/duration.ts';
+import type { CatchUpPolicy } from './catch-up-options.ts';
 import type { AfterInput } from './define.ts';
 import type { RetryInput, RetryPolicy } from './retry.ts';
 
@@ -97,6 +98,17 @@ export interface ScheduledTaskDefinition<Args = any, Result = unknown> extends T
     schedule: ScheduleInput;
     /** Also run once as soon as the scheduler starts. */
     runOnStart?: boolean;
+    /**
+     * With a state store, what `start()` does about runs missed while the scheduler wasn't running, including
+     * a run a crash or `stop()` cut short: `'skip'` (default) reports them, `'once'` makes them up with one run
+     * (trigger `catch-up`). Decided at `start()` (or when added to a running scheduler) only.
+     */
+    catchUp?: CatchUpPolicy;
+    /**
+     * With `catchUp: 'once'`: make up only runs missed within this long before now, e.g. `'6h'`. Older ones
+     * are reported as with `'skip'`.
+     */
+    catchUpWithin?: DurationInput;
     after?: never;
     when?: never;
 }
@@ -113,6 +125,8 @@ export interface DependentTaskDefinition<Args = any, Result = unknown> extends T
     when?: DependencyCondition;
     schedule?: never;
     runOnStart?: never;
+    catchUp?: never;
+    catchUpWithin?: never;
 }
 
 export type TaskDefinition<Args = any, Result = unknown> =
@@ -141,4 +155,7 @@ export interface NormalizedTask {
     readonly overlap: OverlapPolicy;
     readonly pauseAfterFailures?: number;
     readonly trigger: TaskTrigger;
+    /** Absent: `'skip'`. Only on tasks with a schedule. */
+    readonly catchUp?: CatchUpPolicy;
+    readonly catchUpWithinMs?: number;
 }

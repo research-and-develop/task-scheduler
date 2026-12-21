@@ -52,7 +52,9 @@ export const SkipReason = {
     /** A parent run in `after` didn't succeed. */
     PARENT_FAILED: 'parent-failed',
     /** `update()` changed the task's trigger while the run waited in a queue or for a slot. */
-    UPDATED: 'updated'
+    UPDATED: 'updated',
+    /** It came due while the scheduler wasn't running (or a stop or crash cut it short), and isn't made up. */
+    MISSED: 'missed'
 } as const;
 
 /**
@@ -61,6 +63,8 @@ export const SkipReason = {
  * - `paused`: the task is paused (or was paused while this run waited).
  * - `parent-failed`: a parent run in `after` didn't succeed.
  * - `updated`: `update()` changed the task's trigger while the run waited in a queue or for a slot.
+ * - `missed`: it came due while the scheduler wasn't running, or a stop or crash cut it short, and `catchUp`
+ *   doesn't make it up. Emitted at start, once per task, with the start report's line instead of a log line of its own.
  */
 export type SkipReason = (typeof SkipReason)[keyof typeof SkipReason];
 

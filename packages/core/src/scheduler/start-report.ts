@@ -1,4 +1,13 @@
+import type { LogLevel } from '../log/logger.ts';
+import type { MissedOutcome, MissedRun } from './catch-up.ts';
 import type { RestoreSummary } from './persistence.ts';
+
+const OUTCOMES: Readonly<Record<MissedOutcome, string>> = {
+    'made up': 'made up',
+    skipped: 'skipped',
+    'too old': 'older than catchUpWithin, skipped',
+    'cut short twice': "its catch-up run was cut short too, so it isn't run again"
+};
 
 /** How long ago `then` was, roughly: `45s`, `12m`, `3h`, `2d`. */
 export function ago(now: number, then: number): string {
@@ -16,4 +25,14 @@ export function startLine(tasks: number, now: number, summary: RestoreSummary | 
     if (summary.lastSavedAt === undefined) return `${started}; first start with ${summary.location}, nothing restored`;
     const saved = `last saved ${new Date(summary.lastSavedAt).toISOString()}, ${ago(now, summary.lastSavedAt)} ago`;
     return `${started}; restored ${summary.restored} from ${summary.location} (${saved})`;
+}
+
+/**
+ * The line about runs missed while the scheduler wasn't running: each task, its first missed time, and
+ * what happened. A `warn` if a cron, window or one-off task missed something; `info` if only intervals did.
+ */
+export function missedLine(runs: readonly MissedRun[]): { level: LogLevel; message: string } | undefined {
+    if (runs.length === 0) return undefined;
+    const tasks = runs.map(run => `${run.task} since ${new Date(run.since).toISOString()} (${OUTCOMES[run.outcome]})`);
+    return { level: runs.some(run => !run.interval) ? 'warn' : 'info', message: `missed runs: ${tasks.join('; ')}` };
 }

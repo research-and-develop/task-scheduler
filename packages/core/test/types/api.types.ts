@@ -35,6 +35,9 @@ import {
     type LeaseRequest,
     type StoreClaim,
     type StoredTask,
+    type CatchUpPolicy,
+    type RunTrigger,
+    type SkipReason,
     ErrorCode
 } from '../../src/index.ts';
 import { createMemoryStateStore, simulateCrash, storeContract, type ContractRunner } from '../../src/testing.ts';
@@ -67,6 +70,24 @@ scheduler.add({ name: 'x', after: 'a', schedule: { every: 1 }, action: () => 1 }
 
 // @ts-expect-error: `runOnStart` only goes with `schedule`
 scheduler.add({ name: 'x', after: 'a', runOnStart: true, action: () => 1 });
+
+// catchUp and catchUpWithin go with `schedule` only, and a patch may only clear them
+scheduler.add({ name: 'daily', schedule: { hours: 3 }, catchUp: 'once', catchUpWithin: '6h', action: () => 1 });
+// @ts-expect-error: `catchUp` only goes with `schedule`
+scheduler.add({ name: 'x', after: 'a', catchUp: 'once', action: () => 1 });
+// @ts-expect-error: `catchUp` is 'skip' or 'once'
+scheduler.add({ name: 'x', schedule: { hours: 3 }, catchUp: 'all', action: () => 1 });
+const catchUpSnapshot: CatchUpPolicy | undefined = scheduler.get('daily')?.catchUp;
+const withinMs: number | undefined = scheduler.get('daily')?.catchUpWithinMs;
+void catchUpSnapshot;
+void withinMs;
+void scheduler.update('daily', { schedule: null, catchUp: null, catchUpWithin: null, after: 'a' });
+// @ts-expect-error: update() can't set catchUp; it acts only at start()
+void scheduler.update('daily', { catchUp: 'once' });
+const catchUpTrigger: RunTrigger = 'catch-up';
+const missedReason: SkipReason = 'missed';
+void catchUpTrigger;
+void missedReason;
 
 // @ts-expect-error: a task needs either `schedule` or `after`
 scheduler.add({ name: 'x', action: () => 1 });
@@ -208,7 +229,7 @@ scheduler.pause('a');
 scheduler.resume('a');
 scheduler.remove('a');
 scheduler.on('run:retrying', event => event.at.getTime() + event.attempt);
-scheduler.on('run:skipped', event => event.reason satisfies 'overlap' | 'queue-full' | 'paused' | 'parent-failed' | 'updated');
+scheduler.on('run:skipped', event => event.reason satisfies 'overlap' | 'queue-full' | 'paused' | 'parent-failed' | 'updated' | 'missed');
 void manual;
 void pausedNames;
 void cancelled;

@@ -32,6 +32,13 @@ describe('applyTaskPatch', () => {
         expect('after' in switched || 'when' in switched).toBe(false);
     });
 
+    it('clears catchUp and catchUpWithin to switch to after, and never sets them', () => {
+        const catching: TaskDefinition = { name: 'sync', schedule: { every: '5m' }, catchUp: 'once', catchUpWithin: '1h', action };
+        const switched = applyTaskPatch(catching, { schedule: null, catchUp: null, catchUpWithin: null, after: 'load' }, 'sync');
+        expect('catchUp' in switched || 'catchUpWithin' in switched).toBe(false);
+        expect(() => applyTaskPatch(catching, { schedule: null, after: 'load' }, 'sync')).toThrow(/leaves "catchUp"; add catchUp: null/);
+    });
+
     it.each<[TaskDefinition, unknown, RegExp]>([
         [scheduled, { after: 'load' }, /switches "sync" from "schedule" to "after" but leaves "schedule"; add schedule: null to the patch \{"after":"load"\}/],
         [scheduled, { schedule: null, after: 'load' }, /leaves "runOnStart"; add runOnStart: null/],
@@ -42,7 +49,9 @@ describe('applyTaskPatch', () => {
         [scheduled, [1], /takes a patch object/],
         [scheduled, { name: 'renamed' }, /a task's name can't change/],
         [scheduled, { schedul: { every: 1 } }, /unknown option "schedul"/],
-        [scheduled, { action: null }, /"action" can't be cleared/]
+        [scheduled, { action: null }, /"action" can't be cleared/],
+        [scheduled, { catchUp: 'once' }, /"catchUp" acts only at start\(\), so update\(\) can't change it/],
+        [scheduled, { catchUpWithin: '1h' }, /"catchUpWithin" acts only at start\(\)/]
     ])('rejects %#: %j', (raw, patch, message) => {
         expect(() => applyTaskPatch(raw, patch, raw.name)).toThrow(message);
         expect(() => applyTaskPatch(raw, patch, raw.name)).toThrow(expect.objectContaining({ code: ErrorCode.INVALID_ARGUMENT, task: raw.name }));

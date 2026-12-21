@@ -2,6 +2,7 @@ import { inProcessExecutor } from '../execute/in-process.ts';
 import { validateGraph } from '../task/graph.ts';
 import { parseDuration } from '../time/duration.ts';
 import { createApi, type Scheduler, type StopOptions } from './api.ts';
+import { activate, type MissedRun } from './catch-up.ts';
 import { createContext, NO_PERSISTENCE } from './context.ts';
 import { createControls } from './controls.ts';
 import { CRASH } from './crash.ts';
@@ -12,7 +13,7 @@ import { Persistence, type RestoreSummary } from './persistence.ts';
 import { Planner } from './planner.ts';
 import type { TaskRuntime } from './runtime.ts';
 import { abortable, parseSettledOptions, type SettledOptions } from './settled.ts';
-import { startLine } from './start-report.ts';
+import { missedLine, startLine } from './start-report.ts';
 
 export type { Scheduler, StopOptions } from './api.ts';
 
@@ -60,32 +61,15 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
     let starting: Promise<void> | undefined;
     let stopping: Promise<void> | undefined;
 
-    /**
-     * Starts a scheduled task's life: run it now (runOnStart) and plan its next run. An `every`
-     * schedule that runs on start is planned when that run finishes instead.
-     * The startup run ignores `from` and `times` but not `until`: once that has passed, it is left out.
-     */
-    const activate = (runtime: TaskRuntime) => {
-        const { trigger } = runtime.task;
-        if (trigger.kind !== 'schedule' || runtime.state.paused !== undefined) {
-            return;
-        }
-        // A task's first start (or a new trigger) owes nothing from before now.
-        runtime.state.coveredUntil ??= resolved.clock.now();
-        const { schedule } = trigger;
-        const ended = schedule.kind !== 'once' && schedule.until !== undefined && resolved.clock.now() > schedule.until;
-        const startup = trigger.runOnStart && !ended;
-        if (startup) {
-            dispatcher.submit(runtime, {
-                trigger: 'startup',
-                scheduledFor: resolved.clock.now(),
-                parents: [],
-                input: undefined,
-                attempt: 1
-            });
-        }
-        if (!(startup && schedule.kind === 'interval')) {
-            planner.arm(runtime);
+    /** Starts the life of tasks (catch-up, startup run, planning) and logs what they missed. */
+    const activateAll = (runtimes: readonly TaskRuntime[]) => {
+        const missed: MissedRun[] = [];
+        for (const runtime of runtimes) missed.push(...activate({ ctx, planner, dispatcher }, runtime));
+        const line = missedLine(missed);
+        if (line !== undefined) ctx.log(line.level, line.message);
+        const once = runtimes.filter(runtime => runtime.task.catchUp === 'once').map(runtime => runtime.task.name);
+        if (!ctx.persist.enabled && once.length > 0) {
+            ctx.log('warn', `catchUp: 'once' finds missed runs only with a state store, so nothing is made up for: ${once.join(', ')}`);
         }
     };
 
@@ -97,9 +81,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
         if (summary !== undefined && summary.unknown.length > 0) {
             ctx.log('info', `kept stored state of tasks that aren't added: ${summary.unknown.join(', ')}`);
         }
-        for (const runtime of registry.all()) {
-            activate(runtime);
-        }
+        activateAll(registry.all());
         // The first save writes every task, so the store lists them all from the first start.
         ctx.persist.touch();
     };
@@ -197,7 +179,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
 
     const added = (runtime: TaskRuntime) => {
         persistence?.restore(runtime);
-        activate(runtime);
+        activateAll([runtime]);
     };
     const scheduler = createApi({ ctx, lifecycle, controls, activate: added, start, stop, settled });
     Object.defineProperty(scheduler, CRASH, { value: crash });

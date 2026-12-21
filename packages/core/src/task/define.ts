@@ -1,5 +1,6 @@
 import type { ScheduleInput } from '../schedule/types.ts';
 import type { DurationInput } from '../time/duration.ts';
+import type { CatchUpPolicy } from './catch-up-options.ts';
 import type { RetryInput } from './retry.ts';
 import type { ActionContext, DependencyCondition, OverlapPolicy } from './types.ts';
 
@@ -62,6 +63,8 @@ interface DefinitionBase<Name extends string, Args> {
 export interface ScheduledDefinition<Name extends string, Result, Args> extends DefinitionBase<Name, Args> {
     readonly schedule: ScheduleInput;
     readonly runOnStart?: boolean;
+    readonly catchUp?: CatchUpPolicy;
+    readonly catchUpWithin?: DurationInput;
     readonly after?: never;
     readonly when?: never;
     readonly action: (ctx: ActionContext<Args, undefined>) => Result | Promise<Result>;
@@ -74,6 +77,8 @@ export interface DependentDefinition<Name extends string, Result, Args, A extend
     readonly when?: When;
     readonly schedule?: never;
     readonly runOnStart?: never;
+    readonly catchUp?: never;
+    readonly catchUpWithin?: never;
     readonly action: (ctx: ActionContext<Args, InputOf<A, When>>) => Result | Promise<Result>;
 }
 

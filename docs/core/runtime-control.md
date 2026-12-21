@@ -73,8 +73,9 @@ task's status.
 - Queued runs and runs waiting for a slot are dropped, each with a `run:skipped` event.
 - A run already in progress finishes normally.
 
-**Resuming plans the next run from now.** Runs missed while paused are **not** made up; catch-up of missed runs comes with
-persistence in Phase 3. A task paused before `start()` doesn't run on start, even with `runOnStart`.
+**Resuming plans the next run from now.** Runs missed while paused are **not** made up, not even with `catchUp`
+(see [persistence](persistence.md#missed-runs-and-catchup)), and a run the pause cut short isn't owed any more. A task
+paused before `start()` doesn't run on start, even with `runOnStart`.
 
 Both methods are idempotent. They emit `task:paused` and `task:resumed`. `task:paused` comes before the `run:skipped`
 events of the runs the pause drops.
@@ -98,9 +99,12 @@ scheduler.update('report', { schedule: null, after: 'load' });            // swi
   accident. This differs on purpose from `trigger()` options, where a present `undefined` is a value.
 - **`null` clears an optional key:** `retry`, `timeout`, `group`, `args`, `overlap`, `when`, `pauseAfterFailures`,
   `runOnStart`, and `schedule` or `after` when switching kinds. So `args` can't be set to a literal `null` here.
+- **`catchUp` and `catchUpWithin` can only be cleared,** to switch a task to `after`. They act only at `start()`, so a
+  new value could never take effect: set them in the definition you `add()`.
 - `args` is replaced whole, never deep-merged. `action: null` is rejected.
 - **Switching between `schedule` and `after`** must clear the old kind's keys: `{ schedule: null, after: 'x',
-  runOnStart: null }`, or `{ after: null, when: null, schedule: … }`. Otherwise the error names the leftover key and
+  runOnStart: null }` (plus `catchUp: null` and `catchUpWithin: null` if set), or `{ after: null, when: null,
+  schedule: … }`. Otherwise the error names the leftover key and
   shows the patch.
 
 **All or nothing.** The result is validated like `add()`, and on a running scheduler the task graph is checked with
@@ -200,7 +204,7 @@ durations; what the scheduler reports is numbers with `Ms`).
 | `status` | See *Statuses* above. |
 | `overlap` | The overlap policy. |
 | `retry` | `{ attempts, delayMs, backoff, maxDelayMs, jitter }`, when set. |
-| `timeoutMs`, `pauseAfterFailures` | When set. |
+| `timeoutMs`, `pauseAfterFailures`, `catchUp`, `catchUpWithinMs` | When set. |
 | `runCount` | Attempts finished, of every outcome. |
 | `consecutiveFailures` | Failed run sequences in a row, as `pauseAfterFailures` counts them. |
 | `pause` | `{ reason: 'user' \| 'failures', at: Date }` while paused. |
@@ -223,7 +227,7 @@ finished).
 |---|---|
 | `task` | A name, or a list of names. An empty list matches nothing. |
 | `outcome` | `'success'`, `'failure'`, `'timeout'` or `'cancelled'`. |
-| `trigger` | `'schedule'`, `'startup'`, `'dependency'` or `'manual'`. |
+| `trigger` | `'schedule'`, `'startup'`, `'dependency'`, `'manual'` or `'catch-up'`. |
 | `since` | Runs that **started** at or after this `Date`. |
 | `before` | Runs that **started** before this `Date` (exclusive; not `until`, which is inclusive on schedules). |
 | `limit` | 1 to 1000; default 100. |

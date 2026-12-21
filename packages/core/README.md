@@ -108,6 +108,8 @@ scheduler.add({
     retry: { attempts: 3, delay: '30s' }, // try again after a failure or timeout
     overlap: 'skip',         // when due while still busy: 'skip' (default), 'queue' or 'allow'
     pauseAfterFailures: 5,   // pause itself after 5 failed runs in a row (task:paused, reason 'failures')
+    catchUp: 'once',         // with a state store: make up runs missed while stopped (schedule tasks only)
+    catchUpWithin: '6h',     // ...but only those missed in the last 6 hours
     action: async ctx => { /* ... */ }
 });
 ```
@@ -116,7 +118,7 @@ scheduler.add({
 - `ctx.args`: the task's `args`.
 - `ctx.input`: the parent's result, for tasks with `after`. With `after: ['a', 'b']`, a record `{ a, b }` of their results.
 - `ctx.signal`: an `AbortSignal`, aborted on timeout or stop. Pass it to `fetch`, timers and similar.
-- `ctx.run`: `{ id, trigger, attempt, scheduledFor, startedAt }`. `trigger` is `'schedule'`, `'startup'`, `'dependency'` or `'manual'`; `attempt` counts retries from 1.
+- `ctx.run`: `{ id, trigger, attempt, scheduledFor, startedAt }`. `trigger` is `'schedule'`, `'startup'`, `'dependency'`, `'manual'` or `'catch-up'`; `attempt` counts retries from 1.
 - `ctx.chain`: the parent runs that led here, nearest first, each with its `outcome`, `result` and `error`.
 - `ctx.log(message | { level, message, meta })`: structured logging, awaited by the logger.
 
@@ -196,7 +198,7 @@ await ctx.log({ level: 'warn', message: 'rate limit hit', meta: { type: 'telegra
   `meta.cause`.
 - `warn`: a run skipped because the task was busy (`overlap`) or its queue was full; a task paused by
   `pauseAfterFailures`; running tasks cancelled when `stop()`'s grace period ends; with a state store, each restored
-  pause, and stored times later than now.
+  pause, stored times later than now, and runs missed while stopped (`info` if only `every` tasks missed any).
 - `info`: `started with N task(s)` (with a state store, what was restored and when it was saved); waiting for the store
   or for running tasks; a task paused, resumed, updated, removed, or with no more runs scheduled.
 - `debug`: each run's start and success, each task's next run time, and other skipped runs.
@@ -218,6 +220,9 @@ counts and `times`, failure streaks, and the last runs. After a restart or a dep
 - **One scheduler per store.** The scheduler holds a lease on the store, renewed every 10 s. A second one waits in
   `start()` (up to `claimTimeout`) until the first stops, or until 30 s after it crashed.
 - **Saved as it changes,** moments after each change, and once more at `stop()`.
+- **Missed runs are found.** Runs that came due while the scheduler was down, and a run a crash or `stop()` cut short,
+  are reported at start (`run:skipped`, reason `missed`). With `catchUp: 'once'`, one run (trigger `catch-up`) makes
+  them up; `catchUpWithin: '6h'` limits that to recent ones. A catch-up run that is cut short too isn't tried again.
 
 A file store built into the package and a SQLite store are on the way. Until then, any `Store` with `claim`, `renew`,
 `saveTasks` and `release` is a state store; see

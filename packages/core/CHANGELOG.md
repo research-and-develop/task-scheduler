@@ -11,6 +11,11 @@
 - **One scheduler per store,** through a lease renewed every 10 s. A second scheduler waits in `start()` for up to the
   new `claimTimeout` option (default `'2m'`), then rejects with `STORE_LOCKED`. A scheduler that loses its lease
   reports `STORE_LOCKED`, cancels its runs and stops at once.
+- **Missed runs are made up or reported.** With a state store, runs that came due while the scheduler was down, and a
+  run a crash or `stop()` cut short, are found at `start()`. The new task option `catchUp: 'once'` makes them up with
+  one run (trigger `catch-up`); `catchUpWithin` limits that to recent ones. With the default `catchUp: 'skip'`, they
+  are reported: one start-report line and `run:skipped` with reason `missed`. A catch-up run is tried at most once, so
+  a run that crashes the process can't put it in a restart loop. Windows are made up only once they have fully passed.
 - New error codes `STORE_LOCKED` and `STORE_INVALID` (a stored entry that can't be read, or was written by a newer
   version).
 - `/testing`: `createMemoryStateStore()` and `simulateCrash(scheduler)`, and `storeContract` checks the state rules
@@ -24,6 +29,8 @@
 
 ### Breaking
 
+- **New values in two unions:** `RunTrigger` gains `'catch-up'` and `SkipReason` gains `'missed'`. Code with an exhaustive
+  `switch` over either needs a case for them.
 - **Requires Node.js 24 or newer** (was 22.12). Node 22 reaches its end of life in April 2027, and persistence (next)
   builds on `node:sqlite`, which works without a flag or a warning on every Node 24. On Node 22, stay on 0.1.x.
 

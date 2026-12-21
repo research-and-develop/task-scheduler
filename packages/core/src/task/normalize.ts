@@ -1,6 +1,7 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import { parseSchedule } from '../schedule/parse.ts';
 import { parseDuration } from '../time/duration.ts';
+import { parseCatchUp } from './catch-up-options.ts';
 import { taskName } from './define.ts';
 import { parseRetry, type RetryPolicy } from './retry.ts';
 import type { DependencyCondition, NormalizedTask, OverlapPolicy, TaskDefinition, TaskTrigger } from './types.ts';
@@ -19,7 +20,9 @@ const KNOWN_KEYS = new Set([
     'runOnStart',
     'after',
     'when',
-    'pauseAfterFailures'
+    'pauseAfterFailures',
+    'catchUp',
+    'catchUpWithin'
 ]);
 const OVERLAP_POLICIES: readonly OverlapPolicy[] = ['skip', 'queue', 'allow'];
 const CONDITIONS: readonly DependencyCondition[] = ['succeeded', 'failed', 'finished'];
@@ -122,6 +125,7 @@ export function normalizeTask(definition: TaskDefinition): NormalizedTask {
         invalid(`"overlap" must be one of ${OVERLAP_POLICIES.map(p => `"${p}"`).join(', ')}, got ${JSON.stringify(definition.overlap)}`, name);
     }
     const retry: RetryPolicy | undefined = definition.retry === undefined ? undefined : parseRetry(definition.retry, name);
+    const catchUp = parseCatchUp(definition.catchUp, definition.catchUpWithin, hasSchedule, name);
 
     const task: NormalizedTask = {
         name,
@@ -132,7 +136,8 @@ export function normalizeTask(definition: TaskDefinition): NormalizedTask {
         ...(definition.group === undefined ? {} : { group: definition.group }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
         ...(retry === undefined ? {} : { retry }),
-        ...(pauseAfterFailures === undefined ? {} : { pauseAfterFailures })
+        ...(pauseAfterFailures === undefined ? {} : { pauseAfterFailures }),
+        ...catchUp
     };
     return Object.freeze(task);
 }

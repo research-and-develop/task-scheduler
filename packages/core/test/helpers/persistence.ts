@@ -1,7 +1,10 @@
+import type { RunSkippedEvent } from '../../src/events/event-map.ts';
 import type { LogEntry } from '../../src/log/logger.ts';
+import type { RunRecord } from '../../src/run/types.ts';
 import { createScheduler } from '../../src/scheduler/create-scheduler.ts';
 import type { SchedulerOptions } from '../../src/scheduler/options.ts';
 import type { StateStore, StoredTask } from '../../src/store/store.ts';
+import type { TaskDefinition } from '../../src/task/types.ts';
 import { createFakeClock, createMemoryStateStore, seededRandom, type FakeClock } from '../../src/testing.ts';
 import { local } from './local.ts';
 
@@ -49,4 +52,16 @@ export function makePersistent(options: PersistentOptions) {
     const messages = (level?: LogEntry['level']) =>
         logs.filter(entry => level === undefined || entry.level === level).map(entry => (entry.task === undefined ? '' : `${entry.task}: `) + entry.message);
     return { scheduler, clock, store, errors, logs, messages };
+}
+
+/** `makePersistent` with `tasks` added and started, recording the runs that start and the runs skipped from the beginning. */
+export async function startPersistent(options: PersistentOptions, tasks: readonly TaskDefinition[]) {
+    const run = makePersistent(options);
+    const started: RunRecord[] = [];
+    const skipped: RunSkippedEvent[] = [];
+    run.scheduler.on('run:started', record => void started.push(record));
+    run.scheduler.on('run:skipped', event => void skipped.push(event));
+    for (const task of tasks) run.scheduler.add(task);
+    await run.scheduler.start();
+    return { ...run, started, skipped };
 }

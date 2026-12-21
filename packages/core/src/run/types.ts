@@ -7,10 +7,12 @@ export const RunTrigger = {
     /** Its parent task (`after`) finished as its `when` asks (by default: succeeded; with several parents, all of them). */
     DEPENDENCY: 'dependency',
     /** `scheduler.trigger(name)`. */
-    MANUAL: 'manual'
+    MANUAL: 'manual',
+    /** `catchUp: 'once'`: at start, making up runs missed while the scheduler wasn't running. */
+    CATCH_UP: 'catch-up'
 } as const;
 
-/** Why a run started: `'schedule'`, `'startup'`, `'dependency'` or `'manual'`. */
+/** Why a run started: `'schedule'`, `'startup'`, `'dependency'`, `'manual'` or `'catch-up'`. */
 export type RunTrigger = (typeof RunTrigger)[keyof typeof RunTrigger];
 
 /** How a finished run ended. */

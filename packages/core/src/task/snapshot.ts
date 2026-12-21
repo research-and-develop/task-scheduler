@@ -1,4 +1,5 @@
 import type { RunRecord } from '../run/types.ts';
+import type { CatchUpPolicy } from './catch-up-options.ts';
 import type { PauseReason } from './task-state.ts';
 import type { OverlapPolicy, TaskTrigger } from './types.ts';
 
@@ -40,6 +41,10 @@ export interface TaskSnapshot {
     readonly retry?: RetrySettings;
     readonly timeoutMs?: number;
     readonly pauseAfterFailures?: number;
+    /** The task's `catchUp`, if given. */
+    readonly catchUp?: CatchUpPolicy;
+    /** The task's `catchUpWithin`, if given. */
+    readonly catchUpWithinMs?: number;
     /** Attempts finished, of every outcome. */
     readonly runCount: number;
     /** Completed run sequences in a row that didn't succeed: `pauseAfterFailures` counts these. */

@@ -2,6 +2,7 @@ import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { SkipReason } from '../events/event-map.ts';
 import type { Executor } from '../execute/executor.ts';
 import { runTask, type FinishedRun } from '../run/run-task.ts';
+import { startedCatchUp } from './catch-up.ts';
 import type { SchedulerContext } from './context.ts';
 import { endUnstarted, skipRun, tripRunawayGuard } from './dispatch-ends.ts';
 import type { Planner } from './planner.ts';
@@ -163,6 +164,7 @@ export class Dispatcher {
 
     #launch(runtime: TaskRuntime, run: PendingRun): void {
         runtime.active++;
+        startedCatchUp(this.#ctx, this.#planner, runtime, run);
         const id = this.#ctx.options.createId();
         const controller = new AbortController();
         this.#controllers.set(id, { controller, task: runtime.task.name });

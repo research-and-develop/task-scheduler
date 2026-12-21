@@ -22,6 +22,8 @@ export interface PendingRun {
      * keeps it while its own `scheduledFor` moves. Startup, manual and dependency runs have none.
      */
     readonly occurrence?: number;
+    /** A catch-up run that makes up an occurrence `times` hasn't counted yet (a missed one, not one cut short). */
+    readonly countsTowardTimes?: boolean;
     /** For a retry: the attempt that failed. It becomes the sequence's result if the retry is dropped before it starts. */
     readonly previous?: FinishedRun;
     /** Called once when the run sequence ends: with the final attempt's record, or null if it never started. */
@@ -112,6 +114,8 @@ export function snapshot(runtime: TaskRuntime): TaskSnapshot {
         ...(retry === undefined ? {} : { retry: Object.freeze({ ...retry }) }),
         ...(task.timeoutMs === undefined ? {} : { timeoutMs: task.timeoutMs }),
         ...(task.pauseAfterFailures === undefined ? {} : { pauseAfterFailures: task.pauseAfterFailures }),
+        ...(task.catchUp === undefined ? {} : { catchUp: task.catchUp }),
+        ...(task.catchUpWithinMs === undefined ? {} : { catchUpWithinMs: task.catchUpWithinMs }),
         runCount: state.runCount,
         consecutiveFailures: state.consecutiveFailures,
         ...(paused === undefined ? {} : { pause: Object.freeze({ reason: paused.reason, at: new Date(paused.at) }) }),

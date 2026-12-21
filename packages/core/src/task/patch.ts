@@ -5,13 +5,15 @@ import type { RetryInput } from './retry.ts';
 import type { ActionFn, DependencyCondition, OverlapPolicy, TaskDefinition } from './types.ts';
 
 /**
- * Changes to a task for `update()`. Every key of a task definition except `name`.
+ * Changes to a task for `update()`. Every key of a task definition except `name`, and except `catchUp` and
+ * `catchUpWithin` other than to clear them: they only act at `start()`, so a change could never take effect.
  * - A missing key, or `undefined`, leaves it as it is, so spreading an options object can't remove
  *   things by accident. (`trigger()` options differ on purpose: there `undefined` is a value.)
  * - `null` clears an optional key. So `args` can't be set to a literal `null` here.
  * - `args` is replaced whole, never deep-merged.
  * - Switching between `schedule` and `after` must clear the old kind's keys:
  *   `{ schedule: null, after: 'load', runOnStart: null }` or `{ after: null, when: null, schedule: { every: '5m' } }`.
+ *   A task with `catchUp` also needs `catchUp: null` (and `catchUpWithin: null`) to switch to `after`.
  */
 export interface TaskPatch {
     readonly action?: ActionFn;
@@ -23,6 +25,10 @@ export interface TaskPatch {
     readonly pauseAfterFailures?: number | null;
     readonly schedule?: ScheduleInput | null;
     readonly runOnStart?: boolean | null;
+    /** Only `null`, to switch the task to `after`. */
+    readonly catchUp?: null;
+    /** Only `null`, to switch the task to `after`. */
+    readonly catchUpWithin?: null;
     readonly after?: string | readonly string[] | null;
     readonly when?: DependencyCondition | null;
 }
@@ -37,11 +43,15 @@ const PATCHABLE = [
     'pauseAfterFailures',
     'schedule',
     'runOnStart',
+    'catchUp',
+    'catchUpWithin',
     'after',
     'when'
 ];
+/** Keys that act only at `start()`: a patch may only clear them. */
+const CLEAR_ONLY = ['catchUp', 'catchUpWithin'];
 /** Keys that belong to one way of triggering a task. */
-const SCHEDULE_KEYS = ['schedule', 'runOnStart'];
+const SCHEDULE_KEYS = ['schedule', 'runOnStart', 'catchUp', 'catchUpWithin'];
 const AFTER_KEYS = ['after', 'when'];
 
 function invalid(message: string, task: string): never {
@@ -76,6 +86,14 @@ export function applyTaskPatch(raw: Readonly<TaskDefinition>, patch: unknown, na
     const values = patch as Readonly<Record<string, unknown>>;
     if (values.action === null) {
         invalid('"action" can\'t be cleared; give a new function instead', name);
+    }
+    const setOnce = CLEAR_ONLY.find(key => values[key] !== undefined && values[key] !== null);
+    if (setOnce !== undefined) {
+        invalid(
+            `"${setOnce}" acts only at start(), so update() can't change it; set it in the definition you add(). ` +
+                'A patch may only clear it (null), to switch the task to "after"',
+            name
+        );
     }
 
     const merged: Record<string, unknown> = { ...raw };

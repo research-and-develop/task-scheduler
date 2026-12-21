@@ -14,6 +14,7 @@ state, so a restart, a deploy or a crash doesn't wipe it.
 | `runCount` and the failure streak | Counting continues, so `pauseAfterFailures` counts across restarts. |
 | `lastRun`, `lastSuccess`, `lastFailure` | Shown in snapshots as before. |
 | How often the schedule fired, and when it last came due | `times` keeps counting; a window runs once per window. These start over if the code changed the task's trigger. |
+| Up to when every occurrence was dealt with, and a run a crash or `stop()` cut short | Missed runs are made up or reported (see below). |
 
 **Not kept:** the task definitions themselves, `update()` changes, retries waiting for their delay, runs waiting in a
 queue or for a `maxConcurrent` slot, and half-collected fan-in. These hold functions and live values that can't be
@@ -39,6 +40,8 @@ stored.
 3. Restores every task added so far. A task added later, even after `start()`, gets its state when it's added.
 4. Logs `started with N task(s); restored M from <store> (last saved <time>, <n> ago)`, or
    `first start with <store>, nothing restored`.
+5. Decides what each task missed (see below), then runs startup runs and plans every task. One line lists the missed
+   runs.
 
 **While running,** state is saved moments after it changes (a run finishing, a pause, an `update()`, a `remove()`),
 in one `saveTasks` call holding only the tasks that changed. A save that fails is reported once as `scheduler:error`
@@ -46,6 +49,44 @@ and retried after 1 s, then 2 s, up to every 30 s, until it works again.
 
 **`stop()`:** after the grace period and the last runs, waits for pending history writes, saves once more (up to 3
 tries) and gives the lease back, so the next scheduler can start at once.
+
+## Missed runs and catchUp
+
+While the scheduler is down, runs come due and nobody runs them. A crash or a `stop()` can also cut a run short. At
+`start()`, each task with restored state works out what it owes:
+- **missed occurrences:** ones that came due after the last one it dealt with;
+- **a run cut short:** a scheduled run that was in progress at a crash, cancelled at the end of `stop()`'s grace
+  period, failed without a retry because the scheduler was stopping, or was still waiting for a retry or a slot.
+
+What happens is the task's `catchUp` option:
+
+```ts
+scheduler.add({ name: 'report', schedule: { hours: 7 }, catchUp: 'once', catchUpWithin: '6h', action: sendReport });
+```
+
+| What the task owes | `catchUp: 'skip'` (default) | `catchUp: 'once'` |
+|---|---|---|
+| Nothing | Planned as usual. | Planned as usual. |
+| Missed runs, or a run cut short | Reported: one `missed runs: …` line for the start, and `run:skipped` with reason `missed`. Planned from now. | **One** catch-up run (trigger `catch-up`) for all of it, due at the earliest owed time. Planned once it starts. |
+| …but all of it older than `catchUpWithin` | (same as left) | Reported as `older than catchUpWithin`, as with `'skip'`. |
+| …and the task has `runOnStart` | Not reported: the startup run happens anyway. | The catch-up run replaces the startup run. |
+
+- **Windows** count as missed only once they have fully passed. The catch-up run is due at the window's last second,
+  so the task still runs once per window. A window that is still open at start just runs in what is left of it.
+- **`catchUpWithin`** looks at the most recent stretch: a `*/5` task down for 7 hours with `catchUpWithin: '6h'` makes
+  up the first run of the last 6 hours. An occurrence exactly `catchUpWithin` ago counts.
+- **`times`:** a catch-up run for a missed occurrence counts as one; skipped ones don't count. So `times: 3` after an
+  outage still has its remaining runs. A run cut short was counted when it came due, and making it up doesn't count it
+  again. `until` and `from` apply: an occurrence outside them isn't missed.
+- **At most once.** If the catch-up run is cut short too (perhaps it is what crashes the process), the next start
+  reports it (`its catch-up run was cut short too, so it isn't run again`) and doesn't run it. A run that crashes the
+  process can't put the service in a restart loop.
+- **Paused tasks** are left alone: time spent paused is never missed, and `resume()` plans from now.
+- **Not made up:** runs of tasks with `after` (a parent's catch-up run triggers them again), runs a task's first start
+  with a state store came too late for, and occurrences a late timer jumped over (a laptop asleep, a blocked event
+  loop).
+- The `missed runs` line is a `warn` if a cron, window or one-off task is listed, and `info` if only `every` tasks are.
+- Without a state store nothing can be found: `start()` warns about each task with `catchUp: 'once'`.
 
 ## One scheduler per store
 
@@ -61,8 +102,10 @@ seconds.
 
 ## Guarantees
 
-- **No exactly-once.** State is saved moments after a change, not before an action starts. A crash can lose the last
-  changes, so a run can be repeated. Make actions that matter idempotent.
+- **No exactly-once.** State is saved moments after a change, not before an action starts. A run in progress is
+  remembered, so a crash mid-run is made up (`catchUp: 'once'`) or reported. It can then run twice, if the crash came
+  after its effect but before its end was saved. A crash can also lose the last changes. Make actions that matter
+  idempotent.
 - **History and state are separate writes.** After a crash between them, history can lack a run that `runCount`
   counts.
 

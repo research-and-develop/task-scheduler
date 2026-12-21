@@ -25,6 +25,7 @@ export { describeTrigger } from './task/describe-trigger.ts';
 export { defineTask } from './task/define.ts';
 export type { AfterInput, InputOf, TaskName, TaskRef } from './task/define.ts';
 export type { PauseReason } from './task/task-state.ts';
+export type { CatchUpPolicy } from './task/catch-up-options.ts';
 
 export { parseSchedule } from './schedule/parse.ts';
 export { MAX_PREVIEW_RUNS, nextRun, nextRuns } from './schedule/next-run.ts';

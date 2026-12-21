@@ -781,7 +781,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
    - `scheduler/open-occurrences.ts` with its hooks.
    - Tests for every row of I (retries and grace-period cancellations included), and every rule that sets
      `coveredUntil`.
-6. [ ] **Missed runs and `catchUp`.**
+6. [x] **Missed runs and `catchUp`.**
    - `schedule/missed.ts` with tables, DST cases and the window rule;
    - `catchUp` and `catchUpWithin` (normalize, snapshot, types);
    - `'catch-up'` and `'missed'`;
