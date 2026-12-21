@@ -16,7 +16,7 @@ export default defineConfig({
     test: {
         projects: [
             {
-                // "The suite is the linter": repo rules as tests (scripts/guards, see AGENTS.md)
+                // "The suite is the linter": repo rules as tests (scripts/guards, see docs/development/testing.md)
                 test: {
                     name: 'guards',
                     root: '.',

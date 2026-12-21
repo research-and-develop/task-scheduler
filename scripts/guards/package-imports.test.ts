@@ -1,5 +1,5 @@
 /**
- * Workspace rule (AGENTS.md): packages other than core use core only through its public entry points, the
+ * Workspace rule (AGENTS.md, docs/development/workspace.md): packages other than core use core only through its public entry points, the
  * way an installed copy would. `check-packages.ts` checks the build output; this checks the sources and
  * tests, so a deep import (`../../core/src/...`, `@research-and-develop/task-scheduler/dist/...`) fails before
  * a build.

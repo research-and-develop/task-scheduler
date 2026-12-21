@@ -1,5 +1,5 @@
 /**
- * Testing rules (AGENTS.md): the suite has no skipped, focused or expected-failure tests. Fix
+ * Testing rules (docs/development/testing.md): the suite has no skipped, focused or expected-failure tests. Fix
  * the code, or don't register a test that doesn't apply (see `itIf` in the DST tests).
  */
 import { describe, expect, it } from 'vitest';

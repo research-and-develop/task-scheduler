@@ -20,7 +20,7 @@ A zero-dependency task scheduler for Node.js, and the packages around it.
 
 Requires Node.js 24 (see `.nvmrc`), for development and for consumers.
 
-House rules (design rules, naming conventions, testing) are in **[AGENTS.md](AGENTS.md)**.
+House rules are in **[AGENTS.md](AGENTS.md)**, with the detail (conventions, testing, workspace) in [`docs/development/`](docs/development/).
 
 ```sh
 npm install

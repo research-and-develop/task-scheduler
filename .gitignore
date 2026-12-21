@@ -25,6 +25,17 @@
 !/docs/**/
 !/docs/**/*.md
 
+# Project skills: the full copies, and the Claude Code stubs that point at them (docs/README.md#skills).
+# Nothing else under .claude/ (local settings stay untracked).
+!/.agents/
+!/.agents/skills/
+!/.agents/skills/**/
+!/.agents/skills/**/*.md
+!/.claude/
+!/.claude/skills/
+!/.claude/skills/*/
+!/.claude/skills/*/SKILL.md
+
 # Runnable examples: TypeScript sources and their READMEs
 !/examples/
 !/examples/**/

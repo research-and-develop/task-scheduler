@@ -1,5 +1,5 @@
 /**
- * Naming conventions (AGENTS.md): enum-like values are a `const` object plus a type, never a TS
+ * Naming conventions (docs/development/conventions.md): enum-like values are a `const` object plus a type, never a TS
  * `enum`; no `namespace`; private class state is `#field`, not the `private` keyword.
  */
 import { describe, expect, it } from 'vitest';
