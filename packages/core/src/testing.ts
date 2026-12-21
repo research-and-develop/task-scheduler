@@ -12,6 +12,8 @@ import type { Clock, Timer } from './time/clock.ts';
 import { parseDuration, type DurationInput } from './time/duration.ts';
 import type { Random } from './time/random.ts';
 
+export { storeContract, type ContractRunner } from './store/contract/runs.ts';
+
 export interface FakeClock extends Clock {
     /** Moves time forward, firing due timers in order and letting async work settle after each. */
     advance(duration: DurationInput): Promise<void>;

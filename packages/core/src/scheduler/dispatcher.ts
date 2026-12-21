@@ -3,13 +3,14 @@ import type { SkipReason } from '../events/event-map.ts';
 import type { Executor } from '../execute/executor.ts';
 import { runTask, type FinishedRun } from '../run/run-task.ts';
 import type { SchedulerContext } from './context.ts';
+import { endUnstarted, skipRun, tripRunawayGuard } from './dispatch-ends.ts';
 import type { Planner } from './planner.ts';
 import { pauseTask } from './pause.ts';
-import { MAX_QUEUED_RUNS, RUNAWAY_STARTS_PER_SECOND, skipMessage, withinRate } from './run-guards.ts';
+import { MAX_QUEUED_RUNS, withinRate } from './run-guards.ts';
 import { isBusy, isRetry, type PendingRun, type TaskRuntime } from './runtime.ts';
 import { endSequence } from './sequence.ts';
 import { nothingPending, SettledWaiters } from './settled.ts';
-import { abandonRetries, abandonRetry, settleRun, type SettleDeps } from './settle.ts';
+import { abandonRetries, settleRun, type SettleDeps } from './settle.ts';
 import { Slots } from './slots.ts';
 
 interface Waiter {
@@ -44,7 +45,7 @@ export class Dispatcher {
             planner,
             submit: (runtime, run) => this.submit(runtime, run),
             start: (runtime, run) => this.#start(runtime, run),
-            skip: (runtime, run, reason) => this.#skip(runtime, run, reason),
+            skip: (runtime, run, reason) => skipRun(this.#settle, runtime, run, reason),
             pause: (runtime, reason) => void pauseTask({ ctx, planner, dispatcher: this }, runtime, reason),
             poke: () => this.waiters.poke()
         };
@@ -133,34 +134,17 @@ export class Dispatcher {
     }
 
     #skip(runtime: TaskRuntime, run: PendingRun, reason: SkipReason): void {
-        this.#ctx.events.emit('run:skipped', {
-            task: runtime.task.name,
-            reason,
-            trigger: run.trigger,
-            ...(run.parents.length === 0 ? {} : { parentRunIds: run.parents.map(parent => parent.record.id) })
-        });
-        const { level, message } = skipMessage(reason, run.trigger);
-        this.#ctx.log(level, message, runtime.task.name);
-        run.settled?.(null);
-        this.waiters.poke();
+        skipRun(this.#settle, runtime, run, reason);
     }
 
-    /**
-     * Ends a run request that never started: a retry ends its sequence (abandoned) with the attempt
-     * that failed; anything else had no sequence.
-     */
     #endUnstarted(runtime: TaskRuntime, run: PendingRun): void {
-        if (isRetry(run)) {
-            abandonRetry(this.#settle, runtime, run);
-        } else {
-            endSequence(this.#settle, runtime, run, null, 'abandoned');
-        }
+        endUnstarted(this.#settle, runtime, run);
     }
 
     /** Starts an attempt once a slot is free, without the overlap check (used for retries and queued runs). */
     #start(runtime: TaskRuntime, run: PendingRun): void {
         if (!withinRate(runtime, this.#ctx.options.clock.now())) {
-            this.#tripRunawayGuard(runtime);
+            tripRunawayGuard(this.#settle, runtime, target => this.dropPending(target));
             this.#endUnstarted(runtime, run);
             return;
         }
@@ -229,18 +213,5 @@ export class Dispatcher {
             this.#slots.release();
             this.waiters.poke();
         }
-    }
-
-    /** Far more starts per second than any schedule allows means a bug: disable the task and drop its pending runs. */
-    #tripRunawayGuard(runtime: TaskRuntime): void {
-        this.#planner.disable(
-            runtime,
-            new TaskSchedulerError(
-                ErrorCode.RUNAWAY_TASK,
-                `task "${runtime.task.name}" started more than ${RUNAWAY_STARTS_PER_SECOND} times in one second and was disabled`,
-                { task: runtime.task.name }
-            )
-        );
-        this.dropPending(runtime);
     }
 }

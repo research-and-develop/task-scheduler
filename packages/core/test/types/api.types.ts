@@ -28,8 +28,12 @@ import {
     type ScheduleBounds,
     type RunRecord,
     type SchedulerEventMap,
-    type TaskDefinition
+    type TaskDefinition,
+    systemClock,
+    type Clock,
+    type TimerOptions
 } from '../../src/index.ts';
+import { storeContract, type ContractRunner } from '../../src/testing.ts';
 
 const scheduler = createScheduler();
 
@@ -204,3 +208,15 @@ scheduler.on('run:skipped', event => event.reason satisfies 'overlap' | 'queue-f
 void manual;
 void pausedNames;
 void cancelled;
+
+// Clocks: a timer may ask not to keep the process alive; a custom clock may ignore the option.
+const unrefOption: TimerOptions = { unref: true };
+systemClock().setTimer(0, () => {}, unrefOption).cancel();
+const customClock: Clock = { now: () => 0, setTimer: () => ({ cancel() {} }) };
+void customClock;
+
+// The store contract runs on any runner with describe() and it()
+const runner: ContractRunner = { describe: (_name, body) => body(), it: () => {} };
+storeContract(runner, () => store);
+// @ts-expect-error: createStore must return a store
+storeContract(runner, () => 1);

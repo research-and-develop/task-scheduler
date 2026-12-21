@@ -65,3 +65,30 @@ describe('setLongTimer', () => {
         expect(clock.now()).toBe(Date.now());
     });
 });
+
+describe('systemClock unref', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    /** Arms a timer an hour ahead and reports whether its handle keeps the process alive. */
+    const keepsAlive = (clock: ReturnType<typeof systemClock>, unref?: boolean): boolean => {
+        const spy = vi.spyOn(globalThis, 'setTimeout');
+        const timer = clock.setTimer(clock.now() + 3_600_000, () => {}, unref === undefined ? undefined : { unref });
+        const handle = spy.mock.results[0]?.value as NodeJS.Timeout;
+        const alive = handle.hasRef();
+        timer.cancel();
+        return alive;
+    };
+
+    it('keeps the process alive by default', () => {
+        expect(keepsAlive(systemClock())).toBe(true);
+        expect(keepsAlive(systemClock(), false)).toBe(true);
+    });
+
+    it('unrefs one timer when asked, or every timer with systemClock({ unref: true })', () => {
+        expect(keepsAlive(systemClock(), true)).toBe(false);
+        expect(keepsAlive(systemClock({ unref: true }))).toBe(false);
+        expect(keepsAlive(systemClock({ unref: true }), false)).toBe(false);
+    });
+});

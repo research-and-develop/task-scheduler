@@ -1,5 +1,5 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
-import type { RunOutcome, RunRecord, RunTrigger } from './types.ts';
+import { RunTrigger, type RunOutcome, type RunRecord } from './types.ts';
 
 /** Filters for `scheduler.history()`. Results are newest first, in the order runs were recorded (when they finished). */
 export interface RunQuery {
@@ -42,7 +42,7 @@ export const MAX_HISTORY_LIMIT = 1000;
 const MAX_CURSOR_LENGTH = 512;
 const KEYS = ['task', 'outcome', 'trigger', 'since', 'before', 'cursor', 'limit'];
 const OUTCOMES: readonly RunOutcome[] = ['success', 'failure', 'timeout', 'cancelled'];
-const TRIGGERS: readonly RunTrigger[] = ['schedule', 'startup', 'dependency', 'manual'];
+const TRIGGERS: readonly RunTrigger[] = Object.values(RunTrigger);
 
 function invalid(message: string): never {
     throw new TaskSchedulerError(ErrorCode.INVALID_ARGUMENT, `history(): ${message}`);

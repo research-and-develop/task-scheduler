@@ -1,7 +1,7 @@
 ---
 type: plan
 title: Phase 3, persistence
-status: draft
+status: in-progress
 created: 2026-12-04
 updated: 2026-12-21
 scope: packages/core, packages/store-sqlite
@@ -750,7 +750,7 @@ Each milestone ends in a review stop: committed, `npm run check` green, pushed b
 Each step is one commit. Each keeps `npm run check` green, updates the README, CHANGELOG (under *Unreleased*),
 `docs/core/persistence.md`, `index.ts` and `api.types.ts` for what it adds, and ticks its own box.
 
-1. [ ] **Groundwork, no behaviour change.**
+1. [x] **Groundwork, no behaviour change.**
    - Split `dispatcher.ts` (`scheduler/dispatch-ends.ts`);
    - `task/trigger-key.ts`, used by `update.ts`;
    - the `RunTrigger` and `SkipReason` value objects, with `run/query.ts` and `run-guards.ts` deriving from them;
@@ -814,4 +814,6 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
 
 ## Changes while building
 
-(none yet)
+- **2026-12-21, step 1:** `storeContract` (its history part, `store/contract/runs.ts`) is exported from `/testing`
+  already, so custom stores can use it before persistence ships. The state part (`state.ts`) joins it in step 2.
+  `RunTrigger` and `SkipReason` became `const` objects internally; only their types are exported, as before.

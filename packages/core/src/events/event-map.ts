@@ -41,6 +41,20 @@ export interface TaskPausedEvent {
     readonly reason: PauseReason;
 }
 
+/** Why a run was skipped. Every list of reasons derives from this object, so a new one can't be missed. */
+export const SkipReason = {
+    /** The task was still busy and its `overlap` is `'skip'`. */
+    OVERLAP: 'overlap',
+    /** `overlap: 'queue'` and 100 runs were already waiting. */
+    QUEUE_FULL: 'queue-full',
+    /** The task is paused (or was paused while this run waited). */
+    PAUSED: 'paused',
+    /** A parent run in `after` didn't succeed. */
+    PARENT_FAILED: 'parent-failed',
+    /** `update()` changed the task's trigger while the run waited in a queue or for a slot. */
+    UPDATED: 'updated'
+} as const;
+
 /**
  * - `overlap`: the task was still busy and its `overlap` is `'skip'`.
  * - `queue-full`: `overlap: 'queue'` and 100 runs were already waiting.
@@ -48,7 +62,7 @@ export interface TaskPausedEvent {
  * - `parent-failed`: a parent run in `after` didn't succeed.
  * - `updated`: `update()` changed the task's trigger while the run waited in a queue or for a slot.
  */
-export type SkipReason = 'overlap' | 'queue-full' | 'paused' | 'parent-failed' | 'updated';
+export type SkipReason = (typeof SkipReason)[keyof typeof SkipReason];
 
 export interface RunSkippedEvent {
     readonly task: string;

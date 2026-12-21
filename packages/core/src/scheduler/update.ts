@@ -3,6 +3,7 @@ import { validateGraph } from '../task/graph.ts';
 import { normalizeTask } from '../task/normalize.ts';
 import { applyTaskPatch } from '../task/patch.ts';
 import type { TaskSnapshot } from '../task/snapshot.ts';
+import { boundsKey, triggerKey } from '../task/trigger-key.ts';
 import type { TaskTrigger } from '../task/types.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Dispatcher } from './dispatcher.ts';
@@ -26,17 +27,8 @@ export interface UpdateDeps {
 type TriggerChange = 'trigger' | 'bounds' | 'none';
 
 function compareTriggers(before: TaskTrigger, after: TaskTrigger): TriggerChange {
-    const parts = (trigger: TaskTrigger) => {
-        if (trigger.kind === 'after') {
-            return { what: JSON.stringify([trigger.parents, trigger.fanIn, trigger.when]), bounds: '' };
-        }
-        const { from, until, times, ...rest } = trigger.schedule as { from?: number; until?: number; times?: number };
-        return { what: JSON.stringify(rest), bounds: JSON.stringify([from, until, times]) };
-    };
-    const a = parts(before);
-    const b = parts(after);
-    if (before.kind !== after.kind || a.what !== b.what) return 'trigger';
-    return a.bounds === b.bounds ? 'none' : 'bounds';
+    if (triggerKey(before) !== triggerKey(after)) return 'trigger';
+    return boundsKey(before) === boundsKey(after) ? 'none' : 'bounds';
 }
 
 /**

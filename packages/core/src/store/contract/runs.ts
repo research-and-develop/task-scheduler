@@ -1,16 +1,16 @@
 /**
  * The behaviour every `Store` must have, as a plain function so any test runner can run it:
  * `storeContract({ describe, it }, () => new MyStore())`. It asserts with `node:assert/strict` and
- * imports nothing else, so it stays free of test-framework dependencies (Phase 3 exports it from
- * `testing.ts` for `store-sqlite` and third-party stores). Not a `*.test.ts` file itself, so test
- * runners only collect it through a test that calls it.
+ * imports nothing else, so it stays free of test-framework dependencies. Exported from `/testing`
+ * for third-party stores.
  */
 import assert from 'node:assert/strict';
-import { ErrorCode } from '../../src/errors.ts';
-import type { StoreQuery } from '../../src/run/query.ts';
-import type { RunOutcome, RunRecord, RunTrigger } from '../../src/run/types.ts';
-import type { Store, StorePage } from '../../src/store/store.ts';
+import { ErrorCode } from '../../errors.ts';
+import type { StoreQuery } from '../../run/query.ts';
+import type { RunOutcome, RunRecord, RunTrigger } from '../../run/types.ts';
+import type { Store, StorePage } from '../store.ts';
 
+/** The two functions of a test runner the contract uses. Vitest, Jest and `node:test` all fit. */
 export interface ContractRunner {
     describe(name: string, body: () => void): void;
     it(name: string, body: () => Promise<void> | void): void;
@@ -38,6 +38,11 @@ function runFactory() {
     };
 }
 
+/**
+ * Registers the store contract's tests with `runner`. `createStore` makes a new, empty store for each
+ * test. Assertions check error `.code`, never `instanceof`, so a store built against another copy of
+ * core still passes.
+ */
 export function storeContract({ describe, it }: ContractRunner, createStore: () => Store | Promise<Store>): void {
     const setup = async (records: readonly RunRecord[]) => {
         const store = await createStore();

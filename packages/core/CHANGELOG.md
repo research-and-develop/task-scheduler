@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **`storeContract` in `/testing`:** the tests every `Store` must pass (ordering, filters, paging, cursors), for
+  anyone writing their own store. It takes the runner's `describe` and `it`, so it works with Vitest, Jest or
+  `node:test`.
+- `Clock.setTimer(at, callback, { unref })`: a timer that doesn't keep the process alive on its own. `systemClock()`
+  honours it; a custom clock may ignore it.
+
 ### Breaking
 
 - **Requires Node.js 24 or newer** (was 22.12). Node 22 reaches its end of life in April 2027, and persistence (next)

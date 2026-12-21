@@ -217,6 +217,16 @@ await scheduler.start();
 await clock.advance('1d'); // fires every due timer in order; no real waiting
 ```
 
+Writing your own `Store`? `/testing` also exports `storeContract`, the tests every store must pass. It works with any
+runner that has `describe` and `it` (Vitest, Jest, `node:test`):
+
+```ts
+import { describe, it } from 'vitest';
+import { storeContract } from '@research-and-develop/task-scheduler/testing';
+
+storeContract({ describe, it }, () => new MyStore());
+```
+
 ## TypeScript
 
 Types are included. Your project needs `@types/node`, since the public types use Node's `AbortSignal` and `AsyncDisposable`.

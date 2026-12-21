@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RunRecord } from '../../src/run/types.ts';
 import { MemoryStore } from '../../src/store/memory-store.ts';
-import { storeContract } from '../contracts/store-contract.ts';
+import { storeContract } from '../../src/testing.ts';
 
 storeContract({ describe, it }, () => new MemoryStore());
 

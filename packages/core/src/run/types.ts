@@ -1,13 +1,17 @@
-/** Why a run started. */
-export type RunTrigger =
+/** Why a run started. Every list of triggers derives from this object, so a new one can't be missed. */
+export const RunTrigger = {
     /** Its schedule came due. */
-    | 'schedule'
+    SCHEDULE: 'schedule',
     /** `runOnStart`: once when the scheduler starts (or when added to a running scheduler). */
-    | 'startup'
+    STARTUP: 'startup',
     /** Its parent task (`after`) finished as its `when` asks (by default: succeeded; with several parents, all of them). */
-    | 'dependency'
+    DEPENDENCY: 'dependency',
     /** `scheduler.trigger(name)`. */
-    | 'manual';
+    MANUAL: 'manual'
+} as const;
+
+/** Why a run started: `'schedule'`, `'startup'`, `'dependency'` or `'manual'`. */
+export type RunTrigger = (typeof RunTrigger)[keyof typeof RunTrigger];
 
 /** How a finished run ended. */
 export type RunOutcome =

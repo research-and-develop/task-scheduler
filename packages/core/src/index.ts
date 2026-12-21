@@ -52,7 +52,7 @@ export type { RunSkippedEvent, SchedulerEvent, SchedulerEventMap, SkipReason, Ta
 export { parseDuration } from './time/duration.ts';
 export type { DurationInput } from './time/duration.ts';
 export { systemClock } from './time/clock.ts';
-export type { Clock, SystemClockOptions, Timer } from './time/clock.ts';
+export type { Clock, SystemClockOptions, Timer, TimerOptions } from './time/clock.ts';
 export type { Random } from './time/random.ts';
 
 export { consoleLogger, silentLogger } from './log/logger.ts';
