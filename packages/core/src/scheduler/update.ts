@@ -82,6 +82,11 @@ export function updateTask(deps: UpdateDeps, name: string, patch: unknown): Task
         runtime.joins.clear();
         runtime.state.occurrences = 0;
         delete runtime.state.lastScheduledFor;
+        delete runtime.state.coveredUntil;
+    }
+    if (lifecycle.running && task.trigger.kind === 'schedule' && (change !== 'none' || reenabled)) {
+        // Nothing before now counts as missed under the new trigger or bounds, or while the task was disabled.
+        runtime.state.coveredUntil = ctx.options.clock.now();
     }
     if (lifecycle.running && (change !== 'none' || reenabled)) {
         replan(planner, runtime);

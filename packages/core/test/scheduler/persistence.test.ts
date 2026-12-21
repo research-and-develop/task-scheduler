@@ -120,7 +120,7 @@ describe('persistence: what survives a restart', () => {
         // The next start runs on a machine whose clock is a day behind.
         const second = makePersistent({ store, clock: createFakeClock(local(2023, 11, 19, 10)) });
         await second.scheduler.add({ name: 'x', schedule: { hours: '*' }, action: () => 1 }).start();
-        expect(second.messages('warn')).toContainEqual(expect.stringMatching(/^x: stored times are later than now \(paused\.at\)/));
+        expect(second.messages('warn')).toContainEqual(expect.stringMatching(/^x: stored times are later than now \(coveredUntil, paused\.at\)/));
         expect(second.scheduler.get('x')?.pause?.at.getTime()).toBe(local(2023, 11, 19, 10));
         await second.scheduler.stop();
     });

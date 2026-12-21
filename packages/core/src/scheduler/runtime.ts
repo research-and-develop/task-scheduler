@@ -17,6 +17,11 @@ export interface PendingRun {
     /** `ctx.args` for this run only. Absent: the task's `args` as of when the attempt starts. */
     readonly args?: { readonly value: unknown };
     readonly attempt: number;
+    /**
+     * The occurrence this run makes good, epoch ms: when it was due. Set on schedule runs (and catch-up runs); a retry
+     * keeps it while its own `scheduledFor` moves. Startup, manual and dependency runs have none.
+     */
+    readonly occurrence?: number;
     /** For a retry: the attempt that failed. It becomes the sequence's result if the retry is dropped before it starts. */
     readonly previous?: FinishedRun;
     /** Called once when the run sequence ends: with the final attempt's record, or null if it never started. */
@@ -58,6 +63,8 @@ export interface TaskRuntime {
     readonly queue: PendingRun[];
     /** Fan-in: the latest successful run of each parent since this task last ran. */
     readonly joins: Map<string, ChainLink>;
+    /** Open occurrences: how many run requests are open per occurrence time. `state.openSince` is the earliest. */
+    readonly open: Map<number, number>;
 }
 
 export function createRuntime(task: NormalizedTask): TaskRuntime {
@@ -72,7 +79,8 @@ export function createRuntime(task: NormalizedTask): TaskRuntime {
         waiting: 0,
         retries: new Set(),
         queue: [],
-        joins: new Map()
+        joins: new Map(),
+        open: new Map()
     };
 }
 

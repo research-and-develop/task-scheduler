@@ -1,5 +1,6 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { SkipReason } from '../events/event-map.ts';
+import { closeOccurrence } from './open-occurrences.ts';
 import { RUNAWAY_STARTS_PER_SECOND, skipMessage } from './run-guards.ts';
 import { isRetry, type PendingRun, type TaskRuntime } from './runtime.ts';
 import { endSequence } from './sequence.ts';
@@ -20,6 +21,7 @@ export function skipRun(deps: SettleDeps, runtime: TaskRuntime, run: PendingRun,
     });
     const { level, message } = skipMessage(reason, run.trigger);
     deps.ctx.log(level, message, runtime.task.name);
+    closeOccurrence(deps.ctx, runtime, run, !deps.ctx.isRunning());
     run.settled?.(null);
     deps.poke();
 }

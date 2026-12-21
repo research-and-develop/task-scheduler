@@ -3,6 +3,7 @@ import type { RunRecord } from '../run/types.ts';
 import type { PauseReason } from '../task/task-state.ts';
 import { triggerChildren, type ChildDeps } from './children.ts';
 import type { SchedulerContext } from './context.ts';
+import { closeOccurrence } from './open-occurrences.ts';
 import type { Planner } from './planner.ts';
 import { isBusy, type PendingRun, type TaskRuntime } from './runtime.ts';
 
@@ -50,6 +51,9 @@ export function endSequence(
     if (completed) {
         triggerChildren(deps, runtime, final);
     }
+    // Ended by a stop (or a crash) without succeeding: the next start still owes this occurrence.
+    const kept = !deps.ctx.isRunning() && !(completed && final.record.outcome === 'success');
+    closeOccurrence(deps.ctx, runtime, run, kept);
     deps.ctx.persist.touch();
     run.settled?.(final?.record ?? null);
 

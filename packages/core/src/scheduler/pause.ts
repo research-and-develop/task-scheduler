@@ -1,6 +1,7 @@
 import type { PauseReason } from '../task/task-state.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Dispatcher } from './dispatcher.ts';
+import { clearOccurrences } from './open-occurrences.ts';
 import type { Planner } from './planner.ts';
 import type { TaskRuntime } from './runtime.ts';
 
@@ -35,7 +36,8 @@ export function pauseTask(deps: PauseDeps, runtime: TaskRuntime, reason: PauseRe
 /**
  * Lets a paused task run again, planning its next run from now. After a pause for `failures` the
  * failure count starts again from 0; after a `user` pause it is kept, so pausing and resuming by hand
- * doesn't wipe a streak. Returns false if it wasn't paused.
+ * doesn't wipe a streak. Nothing from before is owed: time spent paused isn't missed, and occurrences
+ * the pause cut short aren't made up. Returns false if it wasn't paused.
  */
 export function resumeTask(deps: PauseDeps, runtime: TaskRuntime): boolean {
     const { paused } = runtime.state;
@@ -44,7 +46,8 @@ export function resumeTask(deps: PauseDeps, runtime: TaskRuntime): boolean {
     if (paused.reason === 'failures') {
         runtime.state.consecutiveFailures = 0;
     }
-    deps.ctx.persist.touch();
+    if (runtime.task.trigger.kind === 'schedule') runtime.state.coveredUntil = deps.ctx.options.clock.now();
+    clearOccurrences(deps.ctx, runtime);
     deps.planner.arm(runtime);
     deps.ctx.events.emit('task:resumed', { task: runtime.task.name });
     deps.ctx.log('info', 'resumed', runtime.task.name);

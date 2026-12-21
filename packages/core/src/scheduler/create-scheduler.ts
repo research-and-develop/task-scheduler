@@ -39,7 +39,14 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
     const ctx = createContext(resolved, () => lifecycle.running, stateStore === undefined ? NO_PERSISTENCE : hooks);
     const { registry, events } = ctx;
     const planner = new Planner(ctx, (runtime, at) =>
-        dispatcher.submit(runtime, { trigger: 'schedule', scheduledFor: at, parents: [], input: undefined, attempt: 1 })
+        dispatcher.submit(runtime, {
+            trigger: 'schedule',
+            scheduledFor: at,
+            occurrence: at,
+            parents: [],
+            input: undefined,
+            attempt: 1
+        })
     );
     const dispatcher = new Dispatcher(ctx, planner, inProcessExecutor, resolved.maxConcurrent);
     const controls = createControls({ ctx, lifecycle, planner, dispatcher });
@@ -63,6 +70,8 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
         if (trigger.kind !== 'schedule' || runtime.state.paused !== undefined) {
             return;
         }
+        // A task's first start (or a new trigger) owes nothing from before now.
+        runtime.state.coveredUntil ??= resolved.clock.now();
         const { schedule } = trigger;
         const ended = schedule.kind !== 'once' && schedule.until !== undefined && resolved.clock.now() > schedule.until;
         const startup = trigger.runOnStart && !ended;

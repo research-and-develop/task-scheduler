@@ -73,6 +73,8 @@ export class Planner {
             runtime.nextRunAt = undefined;
             runtime.state.lastScheduledFor = at;
             runtime.state.occurrences++;
+            // Whatever happens to the run, this occurrence was dealt with. One a late timer jumped over isn't made up.
+            runtime.state.coveredUntil = Math.max(at, clock.now());
             this.#ctx.persist.touch();
             this.#onDue(runtime, at);
             if (schedule.kind !== 'interval') {

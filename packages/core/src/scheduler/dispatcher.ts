@@ -5,6 +5,7 @@ import { runTask, type FinishedRun } from '../run/run-task.ts';
 import type { SchedulerContext } from './context.ts';
 import { endUnstarted, skipRun, tripRunawayGuard } from './dispatch-ends.ts';
 import type { Planner } from './planner.ts';
+import { openOccurrence } from './open-occurrences.ts';
 import { pauseTask } from './pause.ts';
 import { MAX_QUEUED_RUNS, withinRate } from './run-guards.ts';
 import { isBusy, isRetry, type PendingRun, type TaskRuntime } from './runtime.ts';
@@ -62,6 +63,7 @@ export class Dispatcher {
             run.settled?.(null);
             return;
         }
+        openOccurrence(this.#ctx, runtime, run);
         if (runtime.state.paused !== undefined && run.trigger !== 'manual') {
             this.#skip(runtime, run, 'paused');
             return;

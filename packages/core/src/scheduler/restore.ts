@@ -1,7 +1,7 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import { parseStoredTask } from '../store/stored-task.ts';
 import type { TaskState } from '../task/task-state.ts';
-import { triggerKey } from '../task/trigger-key.ts';
+import { boundsKey, triggerKey } from '../task/trigger-key.ts';
 import type { SchedulerContext } from './context.ts';
 import type { TaskRuntime } from './runtime.ts';
 import type { StateSaver } from './state-saver.ts';
@@ -50,6 +50,9 @@ export function restoreTask(ctx: SchedulerContext, saver: StateSaver, runtime: T
         for (const field of SCHEDULE_TIMES) delete state[field];
         state.occurrences = 0;
         ctx.log('info', "the task's trigger changed since its state was saved; its schedule counts start over", name);
+    } else if (parsed.bounds !== boundsKey(runtime.task.trigger) && state.coveredUntil !== undefined) {
+        // New `from`, `until` or `times`: the counts stay, but nothing before now is missed under the new bounds.
+        state.coveredUntil = ctx.options.clock.now();
     }
     clampToNow(ctx, name, state);
     replaceState(runtime.state, state);

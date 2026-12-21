@@ -776,7 +776,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
      later;
    - G, and the `update()` log line.
    - Tests: a restart keeps pause, counts and `times`; a changed trigger resets; malformed and newer entries.
-5. [ ] **Open occurrences (I) and `coveredUntil` (F, first part).**
+5. [x] **Open occurrences (I) and `coveredUntil` (F, first part).**
    - `PendingRun.occurrence`;
    - `scheduler/open-occurrences.ts` with its hooks.
    - Tests for every row of I (retries and grace-period cancellations included), and every rule that sets
