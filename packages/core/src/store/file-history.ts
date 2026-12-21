@@ -46,7 +46,10 @@ export class FileHistory {
     #repaired = false;
     #compactFailure: string | undefined;
 
-    constructor(path: string, temp: string, limit: number) {
+    readonly #flush: boolean;
+
+    constructor(path: string, temp: string, limit: number, flush: boolean) {
+        this.#flush = flush;
         this.#path = path;
         this.#temp = temp;
         this.#limit = limit;
@@ -140,7 +143,7 @@ export class FileHistory {
     #compact(): void {
         const kept = this.#index.all();
         const text = kept.map(entry => toLine(entry.seq, entry.run)).join('');
-        writeAtomic(this.#path, this.#temp, text);
+        writeAtomic(this.#path, this.#temp, text, { flush: this.#flush });
         this.#lines = kept.length;
         this.#size = Buffer.byteLength(text);
     }

@@ -13,7 +13,8 @@ as before. Pass `new FileStore({ dir })` to keep task state across restarts.
   trigger changed starts its schedule counts over.
 - **`FileStore`:** a state store in a directory, built on `node:fs` alone: `new FileStore({ dir: './data/scheduler' })`.
   `state.json` is replaced atomically, history is appended to `runs.jsonl` and compacted as it grows (`historyLimit`
-  runs per task, default 100), and the lease is kept in `lease.json`.
+  runs per task, default 100), and the lease is kept in `lease.json` (a renewal only sets its modification time).
+  `flush: false` skips fsync, for tests and data you can lose.
 - **One scheduler per store,** through a lease renewed every 10 s. A second scheduler waits in `start()` for up to the
   new `claimTimeout` option (default `'2m'`), then rejects with `STORE_LOCKED`. A scheduler that loses its lease
   reports `STORE_LOCKED`, cancels its runs and stops at once. Taking over from one that crashed is logged as a `warn`

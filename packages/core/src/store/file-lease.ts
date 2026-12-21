@@ -1,8 +1,11 @@
 import { hostname } from 'node:os';
-import { invalidFile, readJson, writeAtomic } from './file-io.ts';
+import { invalidFile, parseJson, readFile, touch, writeAtomic, type WriteOptions } from './file-io.ts';
 import type { Lease } from './lease.ts';
 
-/** `lease.json`: who holds the store, where it runs, and the epoch its saves are written under. */
+/**
+ * `lease.json`: who holds the store, where it runs, and the epoch its saves are written under. When it was
+ * last renewed is the file's modification time, so a renewal sets that time and rewrites nothing.
+ */
 export interface FileLease extends Lease {
     readonly host: string;
     readonly pid: number;
@@ -16,19 +19,13 @@ const isCount = (value: unknown): value is number => Number.isSafeInteger(value)
 
 /** The lease in `path`, or undefined if there is none. A malformed one is STORE_INVALID. */
 export function readLease(path: string): FileLease | undefined {
-    const value = readJson(path);
-    if (value === undefined) return undefined;
-    if (
-        !isObject(value) ||
-        typeof value.owner !== 'string' ||
-        typeof value.host !== 'string' ||
-        !isCount(value.pid) ||
-        !Number.isFinite(value.renewedAt) ||
-        !isCount(value.epoch)
-    ) {
-        throw invalidFile(path, "isn't a lease (it needs owner, host, pid, renewedAt and epoch)");
+    const file = readFile(path);
+    if (file === undefined) return undefined;
+    const value = parseJson(path, file.bytes);
+    if (!isObject(value) || typeof value.owner !== 'string' || typeof value.host !== 'string' || !isCount(value.pid) || !isCount(value.epoch)) {
+        throw invalidFile(path, "isn't a lease (it needs owner, host, pid and epoch)");
     }
-    return { owner: value.owner, host: value.host, pid: value.pid, renewedAt: value.renewedAt as number, epoch: value.epoch };
+    return { owner: value.owner, host: value.host, pid: value.pid, epoch: value.epoch, renewedAt: file.modifiedMs };
 }
 
 /** A new lease for `owner`, written by this process. */
@@ -36,7 +33,15 @@ export function newLease(owner: string, renewedAt: number, epoch: number): FileL
     return { owner, host: hostname(), pid: process.pid, renewedAt, epoch };
 }
 
-/** Writes the lease through a temp file and a rename. */
-export function writeLease(path: string, temp: string, lease: FileLease): void {
-    writeAtomic(path, temp, `${JSON.stringify(lease, null, 2)}\n`);
+/** Writes the lease through a temp file and a rename; the file arrives with `renewedAt` as its modification time. */
+export function writeLease(path: string, temp: string, lease: FileLease, flush: boolean): void {
+    const { owner, host, pid, epoch, renewedAt } = lease;
+    const text = `${JSON.stringify({ owner, host, pid, epoch, claimedAt: new Date(renewedAt).toISOString() }, null, 2)}\n`;
+    const options: WriteOptions = { flush, modifiedMs: renewedAt };
+    writeAtomic(path, temp, text, options);
+}
+
+/** Renews the lease: sets the file's modification time to `renewedAt`. */
+export function renewLease(path: string, renewedAt: number): void {
+    touch(path, renewedAt);
 }

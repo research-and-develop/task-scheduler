@@ -5,7 +5,9 @@
 import {
     appendFileSync,
     closeSync,
+    fstatSync,
     fsyncSync,
+    futimesSync,
     lstatSync,
     mkdirSync,
     openSync,
@@ -16,6 +18,7 @@ import {
     statSync,
     truncateSync,
     unlinkSync,
+    utimesSync,
     writeSync
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -60,18 +63,52 @@ export function openDir(dir: string): string {
     });
 }
 
-/** The file's bytes, or undefined if it doesn't exist. Refuses a symlink, so the store can't be pointed elsewhere. */
-export function readBytes(path: string): Buffer | undefined {
+/** A file's bytes and its modification time, read through one handle so they belong together. */
+export interface FileContents {
+    readonly bytes: Buffer;
+    /** Epoch ms, rounded to whole milliseconds. */
+    readonly modifiedMs: number;
+}
+
+/** The file, or undefined if it doesn't exist. Refuses a symlink, so the store can't be pointed elsewhere. */
+export function readFile(path: string): FileContents | undefined {
     return attempt('read', path, () => {
-        let isLink: boolean;
+        let fd: number;
         try {
-            isLink = lstatSync(path).isSymbolicLink();
+            if (lstatSync(path).isSymbolicLink()) {
+                throw invalidFile(path, 'is a symbolic link, which the store refuses to follow');
+            }
+            fd = openSync(path, 'r');
         } catch (error) {
             if (codeOf(error) === 'ENOENT') return undefined;
             throw error;
         }
-        if (isLink) throw invalidFile(path, 'is a symbolic link, which the store refuses to follow');
-        return readFileSync(path);
+        try {
+            return { modifiedMs: Math.round(fstatSync(fd).mtimeMs), bytes: readFileSync(fd) };
+        } finally {
+            closeSync(fd);
+        }
+    });
+}
+
+/** The file's bytes, or undefined if it doesn't exist. */
+export function readBytes(path: string): Buffer | undefined {
+    return readFile(path)?.bytes;
+}
+
+/**
+ * What identifies the file's current version without reading it: inode, size and modification time (of the
+ * path itself, not a symlink's target). A rename over it, a write or a touch changes it. Undefined if missing.
+ */
+export function fileMark(path: string): string | undefined {
+    return attempt('read', path, () => {
+        try {
+            const stat = lstatSync(path, { bigint: true });
+            return `${stat.ino}:${stat.size}:${stat.mtimeNs}`;
+        } catch (error) {
+            if (codeOf(error) === 'ENOENT') return undefined;
+            throw error;
+        }
     });
 }
 
@@ -90,7 +127,11 @@ export function fileSize(path: string): number {
 /** The file parsed as JSON, or undefined if it doesn't exist. Text that isn't JSON is STORE_INVALID. */
 export function readJson(path: string): unknown {
     const bytes = readBytes(path);
-    if (bytes === undefined) return undefined;
+    return bytes === undefined ? undefined : parseJson(path, bytes);
+}
+
+/** `bytes` (read from `path`) parsed as JSON. Text that isn't JSON is STORE_INVALID. */
+export function parseJson(path: string, bytes: Buffer): unknown {
     try {
         return JSON.parse(bytes.toString('utf8')) as unknown;
     } catch (error) {
@@ -101,16 +142,25 @@ export function readJson(path: string): unknown {
 /** The temp file a write to `<dir>/<base>.json` (or `.jsonl`) goes through. */
 export const tempPath = (dir: string, base: string, tag: string) => join(dir, `${base}.${tag}.tmp`);
 
+export interface WriteOptions {
+    /** Flush to disk before the rename and after it (default true). Without it, a power cut can lose the write. */
+    readonly flush: boolean;
+    /** Sets the file's modification time before the rename, so the new file arrives with it. */
+    readonly modifiedMs?: number;
+}
+
 /**
  * Replaces `path` with `text` in one step: write a temp file, flush it to disk, rename it over `path`, then
  * flush the directory. After a crash the file is either the old one or the new one, never half of each.
  */
-export function writeAtomic(path: string, temp: string, text: string): void {
+export function writeAtomic(path: string, temp: string, text: string, options: WriteOptions): void {
     attempt('write', path, () => {
         const fd = openSync(temp, 'w', FILE_MODE);
+        const { modifiedMs } = options;
         try {
             writeSync(fd, text);
-            fsyncSync(fd);
+            if (modifiedMs !== undefined) futimesSync(fd, modifiedMs / 1000, modifiedMs / 1000);
+            if (options.flush) fsyncSync(fd);
         } finally {
             closeSync(fd);
         }
@@ -120,8 +170,16 @@ export function writeAtomic(path: string, temp: string, text: string): void {
             removeQuietly(temp);
             throw error;
         }
-        syncDir(dirname(path));
+        if (options.flush) syncDir(dirname(path));
     });
+}
+
+/**
+ * Sets the file's modification time, without writing it: nothing to flush and nothing to tear. Losing it in a
+ * power cut only makes the time older.
+ */
+export function touch(path: string, modifiedMs: number): void {
+    attempt('update', path, () => utimesSync(path, modifiedMs / 1000, modifiedMs / 1000));
 }
 
 /** Appends without flushing: the last few records may be lost in a power cut, which history can afford. */

@@ -132,13 +132,21 @@ It keeps three files in `dir`, which is created if it's missing:
 |---|---|
 | `state.json` | Every task's state, with when and by whom it was saved. Indented, so you can read it, and edit it while the scheduler is stopped. |
 | `runs.jsonl` | Run history, one run per line, in the order recorded. |
-| `lease.json` | Who holds the store: owner, host, process id, when it was last renewed. Deleted at a clean `stop()`. |
+| `lease.json` | Who holds the store: owner, host, process id. Its modification time is when the lease was last renewed. Deleted at a clean `stop()`. |
 
 - **Writes are atomic.** `state.json` and `lease.json` are written to a temp file, flushed to disk and renamed over
   the old one, so a crash leaves the old file or the new one, never half of each. Temp files a crash left behind are
   deleted at the next start.
 - **Every call is synchronous.** A save blocks the event loop for a few milliseconds; in exchange, writes happen in
-  order and a fake-clock test needs no real waiting. Each lease renewal (every 10 s) is one small flushed write.
+  order and a fake-clock test needs no real waiting.
+- **Renewing the lease (every 10 s) only sets `lease.json`'s modification time:** nothing is written or flushed, so
+  nothing can be torn. Don't `touch` the file by hand; that renews the lease too.
+- **A file it wrote itself isn't read again** until something else changes it (judged by its inode, size and
+  modification time), so a save doesn't re-read `state.json`. An edit by hand, or another scheduler taking over, is
+  noticed at the next call.
+- **`flush: false`** skips flushing writes to disk (fsync). Saves get several times faster. A crash of the process
+  still loses nothing, but a power cut can lose the last saves or leave `state.json` unreadable (`STORE_INVALID`).
+  Use it for tests and for data you can lose; keep the default in production.
 - **History** keeps the last `historyLimit` runs per task (default 100) for `history()`. New runs are appended
   without a flush, so a power cut can lose the last few. When the file holds more than twice what is kept plus 1000
   lines, it is rewritten with only the runs kept; `next` cursors from before still work. A line cut short by a crash
@@ -295,5 +303,6 @@ const second = createScheduler({ clock, store }).add(task);
 await second.start();         // restores what the first one saved
 ```
 
-A `FileStore` works with the fake clock too, but every 10 simulated seconds renew its lease with a real, flushed
-write: a simulated day is thousands of writes. Use `createMemoryStateStore()` for tests that cover hours or days.
+A `FileStore` works with the fake clock too, with real files. Each simulated run is real disk writes, so for tests
+that cover days of frequent runs, pass `flush: false` (several times faster), or use `createMemoryStateStore()`
+(no disk at all).

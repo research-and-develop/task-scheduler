@@ -875,3 +875,12 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
     stop whatever `kill_timeout` says (a stopping app doesn't count as online): run it with `--no-auto-exit`, or run
     `node` directly with an init process.
   - Core 0.2.0's release commit is this step's; the maintainer tags `core-v0.2.0`.
+- **2026-12-21, after M3, before the 0.2.0 tag (FileStore speed):** a simulated day on `FileStore` took 5.6 s (hourly
+  task) and 17 s (a run every minute) on Windows, against 0.1 s in memory. Three changes, measured on the same machine:
+  - **A renewal sets `lease.json`'s modification time** (`utimes`, 0.05 ms) instead of rewriting and flushing the file
+    (4 ms). `renewedAt` is read from the modification time; the file keeps `claimedAt` for people. A claim sets the
+    time on the temp file before the rename, so a lease always arrives with its time.
+  - **Files the store wrote itself aren't read again** while their inode, size and modification time are unchanged
+    (`store/file-cache.ts`), so a renewal or a save doesn't re-read and re-parse `lease.json` and `state.json`.
+  - **`flush: false`** (new `FileStoreOptions` field) skips fsync, for tests and data you can lose.
+  - Result: 0.9 s (hourly) and 8.8 s (every minute) with the default, 3.6 s for the latter with `flush: false`.

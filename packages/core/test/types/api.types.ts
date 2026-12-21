@@ -271,7 +271,7 @@ const badTask: StoredTask = { name: 1, state: {} };
 void badTask;
 
 // FileStore: a state store in a directory
-const fileOptions: FileStoreOptions = { dir: './data/scheduler', historyLimit: 50 };
+const fileOptions: FileStoreOptions = { dir: './data/scheduler', historyLimit: 50, flush: false };
 const fileStore = new FileStore(fileOptions);
 createScheduler({ store: fileStore });
 const fileDir: string = fileStore.dir;

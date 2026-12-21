@@ -51,7 +51,7 @@ export function readState(path: string): StateDoc | undefined {
  * Writes the state through a temp file and a rename, indented so a person can read and edit it while the
  * scheduler is stopped. Throws before touching the file if a value can't be turned into JSON.
  */
-export function writeState(path: string, temp: string, doc: StateDoc): void {
+export function writeState(path: string, temp: string, doc: StateDoc, flush: boolean): void {
     const text = JSON.stringify(
         {
             format: STATE_FORMAT,
@@ -65,5 +65,5 @@ export function writeState(path: string, temp: string, doc: StateDoc): void {
         null,
         2
     );
-    writeAtomic(path, temp, `${text}\n`);
+    writeAtomic(path, temp, `${text}\n`, { flush });
 }

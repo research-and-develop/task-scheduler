@@ -13,6 +13,7 @@ let dirs = 0;
 const freshDir = () => join(root, `store-${++dirs}`);
 
 storeContract({ describe, it }, () => new FileStore({ dir: freshDir() }));
+describe('with flush: false', () => storeContract({ describe, it }, () => new FileStore({ dir: freshDir(), flush: false })));
 
 const T0 = Date.UTC(2026, 0, 1);
 const as = (owner: string, now = T0): LeaseRequest => ({ owner, now, expiresAfterMs: 30_000 });
@@ -52,7 +53,47 @@ describe('FileStore', () => {
             nextSeq: 0,
             tasks: { x: { v: 1, runCount: 2 } }
         });
-        expect(readJson(join(dir, 'lease.json'))).toMatchObject({ owner: 'a', renewedAt: T0, epoch: 1, pid: process.pid });
+        expect(readJson(join(dir, 'lease.json'))).toMatchObject({ owner: 'a', epoch: 1, pid: process.pid, claimedAt: new Date(T0).toISOString() });
+        expect(statSync(join(dir, 'lease.json')).mtimeMs).toBe(T0);
+    });
+
+    it("renews by setting lease.json's modification time, without rewriting it", () => {
+        const dir = freshDir();
+        const store = new FileStore({ dir });
+        store.claim(as('a'));
+        const text = readFileSync(join(dir, 'lease.json'), 'utf8');
+        store.renew(as('a', T0 + 10_000));
+        expect(readFileSync(join(dir, 'lease.json'), 'utf8')).toBe(text);
+        expect(statSync(join(dir, 'lease.json')).mtimeMs).toBe(T0 + 10_000);
+        const other = new FileStore({ dir });
+        expect(() => other.claim(as('b', T0 + 39_999))).toThrow(code(ErrorCode.STORE_LOCKED, 'renewed 30s ago'));
+        expect(other.claim(as('b', T0 + 40_000)).tookOverFrom).toEqual({ owner: 'a', renewedAt: T0 + 10_000 });
+    });
+
+    it('notices changes another instance makes, though it reuses what it wrote itself', () => {
+        const dir = freshDir();
+        const first = new FileStore({ dir });
+        first.claim(as('a'));
+        first.saveTasks(as('a'), [{ name: 'x', state: 1 }], []);
+        first.renew(as('a', T0 + 10_000));
+        const second = new FileStore({ dir });
+        second.claim(as('b', T0 + 40_000));
+        second.saveTasks(as('b', T0 + 40_000), [{ name: 'y', state: 2 }], []);
+        expect(() => first.renew(as('a', T0 + 40_001))).toThrow(code(ErrorCode.STORE_LOCKED, 'is held by b'));
+        expect(() => first.saveTasks(as('a', T0 + 40_001), [], [])).toThrow(code(ErrorCode.STORE_LOCKED));
+        second.release('b');
+        expect(first.claim(as('a', T0 + 40_002)).tasks).toEqual([{ name: 'x', state: 1 }, { name: 'y', state: 2 }]);
+    });
+
+    it('picks up a state.json edited by hand while it holds the store', () => {
+        const dir = freshDir();
+        const store = new FileStore({ dir });
+        store.claim(as('a'));
+        store.saveTasks(as('a'), [{ name: 'x', state: 1 }], []);
+        const edited = { ...readJson(join(dir, 'state.json')), tasks: { x: 1, added: 'by hand' } };
+        writeFileSync(join(dir, 'state.json'), JSON.stringify(edited));
+        store.saveTasks(as('a'), [{ name: 'x', state: 2 }], []);
+        expect(readJson(join(dir, 'state.json')).tasks).toEqual({ x: 2, added: 'by hand' });
     });
 
     it('needs a directory', () => {
@@ -158,7 +199,7 @@ describe('FileStore: files it cannot use', () => {
         ['state.json', JSON.stringify({ ...valid, format: 'other' }), "isn't a task-scheduler state file"],
         ['state.json', JSON.stringify({ ...valid, version: 'one' }), 'has no valid "version"'],
         ['state.json', JSON.stringify({ ...valid, tasks: [] }), 'is missing savedAt, owner, epoch, nextSeq or tasks'],
-        ['lease.json', '{}', "isn't a lease"],
+        ['lease.json', '{"owner": "a"}', "isn't a lease"],
         ['lease.json', 'garbage', "isn't valid JSON"]
     ])('%s containing %s fails claim with STORE_INVALID, the path and the way out', (name, text, problem) => {
         const store = withFile(name, text);
