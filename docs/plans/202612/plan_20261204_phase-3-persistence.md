@@ -791,7 +791,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
    interval.
 8. [x] **FileStore.** J1 and J2, the contract, every lease case, corrupt and symlinked files, compaction, the
    read-only directory.
-9. [ ] **Example and docs.** `examples/core-persistence`, `docs/core/persistence.md` with the *Operating* section,
+9. [x] **Example and docs.** `examples/core-persistence`, `docs/core/persistence.md` with the *Operating* section,
    README, the known limitations, every "until Phase 3". Then the release commit for core 0.2.0; the maintainer tags it.
 10. [ ] **store-sqlite package.**
     - The package setup in N, `SqliteStore`, schema, error mapping, the contract;
@@ -867,3 +867,11 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
     and an instance that didn't claim can't drop entries.
   - The symlink test runs where the OS lets the test make one (Linux CI; Windows only in developer mode), and the
     read-only-directory test on POSIX as a non-root user.
+- **2026-12-21, M3 step 9:**
+  - **The example simulates hours, not days.** Each lease renewal (every 10 simulated seconds) is a real, flushed
+    write, so a simulated day on `FileStore` took 45 s on Windows. `persistence.md` says so and points long simulated
+    tests at `createMemoryStateStore()`.
+  - **Stopping in time also covers `pm2-runtime`'s auto-exit check,** which can end the container a few seconds into a
+    stop whatever `kill_timeout` says (a stopping app doesn't count as online): run it with `--no-auto-exit`, or run
+    `node` directly with an init process.
+  - Core 0.2.0's release commit is this step's; the maintainer tags `core-v0.2.0`.

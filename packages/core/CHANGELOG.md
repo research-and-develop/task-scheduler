@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-21)
 
 Persistence. Nothing changes for a scheduler without a state store: the default store keeps run history in memory,
 as before. Pass `new FileStore({ dir })` to keep task state across restarts.

@@ -4,8 +4,8 @@ A zero-dependency task scheduler for Node.js, and the packages around it.
 
 | Package | What it is | Status |
 |---|---|---|
-| [`@research-and-develop/task-scheduler`](packages/core) | The scheduler: schedules and cron strings, task chains and fan-in, retries, overlap and concurrency control, runtime control, events, run history | 0.1.1 |
-| `@research-and-develop/task-scheduler-store-sqlite` | Persistence and catch-up of missed runs on `node:sqlite` | planned |
+| [`@research-and-develop/task-scheduler`](packages/core) | The scheduler: schedules and cron strings, task chains and fan-in, retries, overlap and concurrency control, runtime control, events, run history, task state across restarts (`FileStore`) and catch-up of missed runs | 0.2.0 |
+| `@research-and-develop/task-scheduler-store-sqlite` | A state store on `node:sqlite`, for production | planned |
 | `@research-and-develop/task-scheduler-web` | HTTP API, live event stream and web dashboard | planned |
 | `@research-and-develop/task-scheduler-cli` | Run and control schedulers from the command line | planned |
 
@@ -55,7 +55,9 @@ npm run check          # build + typecheck + test + check:packages
    Also in 0.1.0, the core API upgrade: `L` and nth-weekday days, overnight windows, `from`/`until`/`times`, failure
    handlers (`when`), `pauseAfterFailures`, `update()`, `settled()`, paged history and typed tasks with `defineTask`
    ([plan](docs/plans/202611/plan_20261127_core-api-upgrade.md)).
-3. **Persistence.** JSON-file store in core, the `store-sqlite` package, and catch-up of missed runs after a restart.
+3. **Persistence.** In core 0.2.0: state stores with leases, `FileStore`, catch-up of missed runs (`catchUp`,
+   `catchUpWithin`) and `every` countdowns that survive restarts
+   ([plan](docs/plans/202612/plan_20261204_phase-3-persistence.md)). Next: the `store-sqlite` package.
 4. **Executors.** Running tasks in worker threads or as child processes / shell commands.
 5. **Web.** JSON API, live updates over Server-Sent Events, and a no-build dashboard.
 6. **CLI.** Run a scheduler from a config file, and inspect or control it through the daemon.
