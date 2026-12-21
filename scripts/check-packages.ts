@@ -11,6 +11,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripComments } from './guards/lib/source.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -90,7 +91,8 @@ for (const dir of workspaceDirs) {
         continue;
     }
     for (const file of filesUnder(distDir, '.js')) {
-        for (const specifier of specifiersIn(readFileSync(file, 'utf8'))) {
+        // Comments are skipped: a doc comment may show an example import.
+        for (const specifier of specifiersIn(stripComments(readFileSync(file, 'utf8')))) {
             if (specifier.startsWith('node:') || specifier.startsWith('./') || specifier.startsWith('../')) continue;
             const name = packageNameOf(specifier);
             if (allowed.has(name)) continue;

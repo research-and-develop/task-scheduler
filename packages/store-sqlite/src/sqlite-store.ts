@@ -1,0 +1,197 @@
+import { hostname } from 'node:os';
+import { resolve } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import type {
+    LeaseRequest,
+    RunRecord,
+    Store,
+    StoreClaim,
+    StoredTask,
+    StorePage,
+    StoreQuery
+} from '@research-and-develop/task-scheduler';
+import { toStoreError } from './errors.ts';
+import { insertRun, selectRuns } from './history.ts';
+import { lockedError, mayClaim, type Lease } from './lease.ts';
+import { openDatabase, rollback } from './schema.ts';
+
+export interface SqliteStoreOptions {
+    /** The database file, created with its directory if missing. `':memory:'` keeps everything in memory. */
+    path: string;
+    /** How many finished runs to keep per task. Default 1000. */
+    historyLimit?: number;
+    /**
+     * Flush every commit to disk (`synchronous = FULL`), default true. `false` (`NORMAL`) is faster, for tests
+     * and data you can lose: a power cut can lose the last commits, but never corrupts the database.
+     */
+    flush?: boolean;
+}
+
+interface LeaseRow {
+    owner: string | null;
+    renewed_ms: number | null;
+    saved_ms: number | null;
+}
+
+/**
+ * Keeps task state, the lease and run history in one SQLite database, through `node:sqlite`. One scheduler at a
+ * time holds it: every claim, renewal and save checks the lease in the same transaction as its write, so a
+ * scheduler that lost the store can't save anything. Other processes may read the database meanwhile (WAL).
+ *
+ * The connection opens at first use. Call `close()` after `scheduler.stop()`; the scheduler never closes a store.
+ */
+export class SqliteStore implements Store {
+    readonly #path: string;
+    readonly #historyLimit: number;
+    readonly #flush: boolean;
+    #db: DatabaseSync | undefined;
+
+    constructor(options: SqliteStoreOptions) {
+        if (typeof options?.path !== 'string' || options.path === '') {
+            throw new TypeError('SqliteStore needs a file: new SqliteStore({ path: "./data/scheduler.db" })');
+        }
+        const limit = options.historyLimit ?? 1000;
+        if (!Number.isInteger(limit) || limit < 0) {
+            throw new RangeError(`historyLimit must be a whole number of at least 0, got ${limit}`);
+        }
+        this.#path = options.path === ':memory:' ? ':memory:' : resolve(options.path);
+        this.#historyLimit = limit;
+        this.#flush = options.flush ?? true;
+    }
+
+    /** The database file, resolved. */
+    get path(): string {
+        return this.#path;
+    }
+
+    recordRun(run: RunRecord): void {
+        if (this.#historyLimit === 0) return;
+        this.#transaction('record a run in', db => insertRun(db, run, this.#historyLimit), { flush: false });
+    }
+
+    listRuns(query: StoreQuery): StorePage {
+        return this.#use('read runs from', db => selectRuns(db, query));
+    }
+
+    /**
+     * Takes the lease if it's free, expired or already `request.owner`'s, and returns the stored tasks. Fails
+     * with STORE_LOCKED while another owner's lease is live, and STORE_INVALID for a file that isn't a store.
+     */
+    claim(request: LeaseRequest): StoreClaim {
+        return this.#transaction('claim', db => {
+            const row = leaseRow(db);
+            const lease = toLease(row);
+            if (!mayClaim(lease, request)) throw lockedError(lease, request, this.#path);
+            db.prepare(
+                `INSERT INTO lease (id, owner, host, pid, renewed_ms) VALUES (1, ?, ?, ?, ?)
+                 ON CONFLICT (id) DO UPDATE SET owner = excluded.owner, host = excluded.host, pid = excluded.pid,
+                 renewed_ms = excluded.renewed_ms`
+            ).run(request.owner, hostname(), process.pid, request.now);
+            const rows = db.prepare('SELECT name, state FROM tasks ORDER BY name').all() as { name: string; state: string }[];
+            // `release` clears the owner, so one that's still there belonged to a holder that crashed or was killed.
+            const tookOver = lease !== undefined && lease.owner !== request.owner;
+            return {
+                tasks: rows.map((row): StoredTask => ({ name: row.name, state: parseState(row.state) })),
+                location: this.#path,
+                ...(row?.saved_ms == null ? {} : { lastSavedAt: row.saved_ms }),
+                ...(tookOver ? { tookOverFrom: lease } : {})
+            };
+        });
+    }
+
+    renew(request: LeaseRequest): void {
+        this.#transaction(
+            'renew the lease in',
+            db => {
+                this.#held(db, request);
+                db.prepare('UPDATE lease SET renewed_ms = ? WHERE id = 1').run(request.now);
+            },
+            { flush: false }
+        );
+    }
+
+    /** Deletes `remove`, then writes `put` (so a name in both is kept), in one transaction that checks the lease. */
+    saveTasks(request: LeaseRequest, put: readonly StoredTask[], remove: readonly string[]): void {
+        // Serialize everything first, so a value that can't be saved changes nothing.
+        const encoded = put.map(task => [task.name, JSON.stringify(task.state)] as const);
+        this.#transaction('save tasks to', db => {
+            this.#held(db, request);
+            const deleteTask = db.prepare('DELETE FROM tasks WHERE name = ?');
+            for (const name of remove) deleteTask.run(name);
+            const upsert = db.prepare('INSERT INTO tasks (name, state) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET state = excluded.state');
+            for (const [name, json] of encoded) upsert.run(name, json ?? 'null');
+            db.prepare('UPDATE lease SET saved_ms = ? WHERE id = 1').run(request.now);
+        });
+    }
+
+    /** Clears the lease if `owner` holds it, so the next start claims the store at once. */
+    release(owner: string): void {
+        this.#transaction('release the lease in', db => {
+            db.prepare('UPDATE lease SET owner = NULL, host = NULL, pid = NULL WHERE id = 1 AND owner = ?').run(owner);
+        });
+    }
+
+    /** Closes the connection. Safe to call more than once; using the store again reopens it. */
+    close(): void {
+        const db = this.#db;
+        this.#db = undefined;
+        if (db?.isOpen) db.close();
+    }
+
+    /** STORE_LOCKED unless `request.owner` holds the lease. */
+    #held(db: DatabaseSync, request: LeaseRequest): void {
+        const lease = toLease(leaseRow(db));
+        if (lease?.owner !== request.owner) throw lockedError(lease, request, this.#path);
+    }
+
+    #use<T>(action: string, body: (db: DatabaseSync) => T): T {
+        try {
+            this.#db ??= openDatabase(this.#path, this.#flush);
+            return body(this.#db);
+        } catch (error) {
+            throw toStoreError(error, this.#path, action);
+        }
+    }
+
+    /**
+     * Runs `body` in BEGIN IMMEDIATE … COMMIT, rolling back if it throws. `flush: false` commits without a flush
+     * (`synchronous = NORMAL`), for writes a power cut may lose: a renewal (the lease then just looks older) or a
+     * history record. In WAL mode that never corrupts the database, and the next flushed commit flushes it too.
+     */
+    #transaction<T>(action: string, body: (db: DatabaseSync) => T, options = { flush: true }): T {
+        return this.#use(action, db => {
+            const lighter = this.#flush && !options.flush;
+            if (lighter) db.exec('PRAGMA synchronous = NORMAL');
+            try {
+                db.exec('BEGIN IMMEDIATE');
+                try {
+                    const result = body(db);
+                    db.exec('COMMIT');
+                    return result;
+                } catch (error) {
+                    rollback(db);
+                    throw error;
+                }
+            } finally {
+                if (lighter) db.exec('PRAGMA synchronous = FULL');
+            }
+        });
+    }
+}
+
+const leaseRow = (db: DatabaseSync) =>
+    db.prepare('SELECT owner, renewed_ms, saved_ms FROM lease WHERE id = 1').get() as LeaseRow | undefined;
+
+function toLease(row: LeaseRow | undefined): Lease | undefined {
+    if (row?.owner == null) return undefined;
+    return { owner: row.owner, renewedAt: row.renewed_ms ?? 0 };
+}
+
+/** A stored state as JSON; text that isn't JSON goes to the scheduler as is, which resets only that task. */
+function parseState(text: string): unknown {
+    try {
+        return JSON.parse(text) as unknown;
+    } catch {
+        return text;
+    }
+}

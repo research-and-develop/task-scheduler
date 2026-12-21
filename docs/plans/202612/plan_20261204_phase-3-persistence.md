@@ -793,7 +793,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
    read-only directory.
 9. [x] **Example and docs.** `examples/core-persistence`, `docs/core/persistence.md` with the *Operating* section,
    README, the known limitations, every "until Phase 3". Then the release commit for core 0.2.0; the maintainer tags it.
-10. [ ] **store-sqlite package.**
+10. [x] **store-sqlite package.**
     - The package setup in N, `SqliteStore`, schema, error mapping, the contract;
     - the source alias and the import guard.
 11. [ ] **Smoke test and example.** Two packages packed together, the cross-process restart, `examples/store-sqlite`.
@@ -884,3 +884,15 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
     (`store/file-cache.ts`), so a renewal or a save doesn't re-read and re-parse `lease.json` and `state.json`.
   - **`flush: false`** (new `FileStoreOptions` field) skips fsync, for tests and data you can lose.
   - Result: 0.9 s (hourly) and 8.8 s (every minute) with the default, 3.6 s for the latter with `flush: false`.
+- **2026-12-21, M4 step 10 (store-sqlite):**
+  - **The lease rules are copied into the package** (`src/lease.ts`, about 30 lines): core's are internal, and exporting
+    them would grow core's API for one caller. The shared `storeContract` keeps the two in step.
+  - **Renewals and history inserts commit without a flush** (`synchronous = NORMAL` for that commit), saves with one
+    (`FULL`). In WAL mode an unflushed commit can be lost in a power cut but never corrupts the file; a lost renewal only
+    makes the lease look older, as with `FileStore`'s modification-time renewals. A simulated day with a renewal every
+    10 s went from 15.4 s to 0.6 s.
+  - **`flush: false`** (`NORMAL` for every commit), as in `FileStore`, and **`':memory:'`** as a path, for tests.
+  - **A database with other tables is refused** (STORE_INVALID), so pointing the store at an application's database
+    can't mix the two. The file's directory is created if missing.
+  - `check-packages.ts` skips comments, since the package's doc comment shows an example import; the new
+    `package-imports` guard checks sources and tests.

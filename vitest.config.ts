@@ -1,4 +1,11 @@
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
+
+/** Packages that use core test it from source, so a local run never uses a stale dist/ and there is one copy of core. */
+const CORE_FROM_SOURCE = [
+    { find: /^@research-and-develop\/task-scheduler\/testing$/, replacement: join(import.meta.dirname, 'packages/core/src/testing.ts') },
+    { find: /^@research-and-develop\/task-scheduler$/, replacement: join(import.meta.dirname, 'packages/core/src/index.ts') }
+];
 
 // The scheduler works in local wall-clock time. The main project pins UTC so
 // results don't depend on the machine; the DST projects re-run the *.dst tests
@@ -22,6 +29,15 @@ export default defineConfig({
                     root: './packages/core',
                     include: ['test/**/*.test.ts'],
                     exclude: ['**/node_modules/**', 'test/**/*.dst.test.ts'],
+                    env: { TZ: 'UTC' }
+                }
+            },
+            {
+                resolve: { alias: CORE_FROM_SOURCE },
+                test: {
+                    name: 'store-sqlite',
+                    root: './packages/store-sqlite',
+                    include: ['test/**/*.test.ts'],
                     env: { TZ: 'UTC' }
                 }
             },

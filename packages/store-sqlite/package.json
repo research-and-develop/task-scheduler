@@ -1,0 +1,55 @@
+{
+    "name": "@research-and-develop/task-scheduler-store-sqlite",
+    "version": "0.1.0",
+    "description": "A SQLite state store for @research-and-develop/task-scheduler: task state, leases and run history in one database file, on node:sqlite. Zero dependencies.",
+    "keywords": [
+        "scheduler",
+        "task-scheduler",
+        "sqlite",
+        "persistence",
+        "store",
+        "cron",
+        "typescript"
+    ],
+    "author": "research-and-develop",
+    "license": "ISC",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/research-and-develop/task-scheduler.git",
+        "directory": "packages/store-sqlite"
+    },
+    "homepage": "https://github.com/research-and-develop/task-scheduler/tree/master/packages/store-sqlite#readme",
+    "bugs": {
+        "url": "https://github.com/research-and-develop/task-scheduler/issues"
+    },
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./package.json": "./package.json"
+    },
+    "files": [
+        "dist",
+        "README.md",
+        "LICENSE",
+        "CHANGELOG.md"
+    ],
+    "sideEffects": false,
+    "engines": {
+        "node": ">=24"
+    },
+    "peerDependencies": {
+        "@research-and-develop/task-scheduler": "^0.2.0"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "build": "tsc -b",
+        "typecheck": "tsc -p tsconfig.test.json",
+        "prepack": "tsc -b",
+        "prepublishOnly": "npm run typecheck && cd ../.. && npx vitest run --project store-sqlite"
+    }
+}

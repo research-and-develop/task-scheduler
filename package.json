@@ -9,7 +9,8 @@
         "url": "git+https://github.com/research-and-develop/task-scheduler.git"
     },
     "workspaces": [
-        "packages/core"
+        "packages/core",
+        "packages/store-sqlite"
     ],
     "engines": {
         "node": ">=24"
