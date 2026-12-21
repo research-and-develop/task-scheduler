@@ -2,7 +2,7 @@
 
 A **zero-dependency task scheduler for Node.js**, written in TypeScript and published to npm as
 `@research-and-develop/task-scheduler`. It's an npm-workspaces monorepo: `packages/core` is the scheduler,
-and companion packages (store-sqlite, web, cli) are planned. The roadmap is in [`README.md`](README.md).
+`packages/store-sqlite` is a SQLite state store, and more companion packages (web, cli) are planned. The roadmap is in [`README.md`](README.md).
 User docs and the migration guide from the old JS scheduler are in [`packages/core/README.md`](packages/core/README.md).
 
 **Stack:**
@@ -18,6 +18,8 @@ User docs and the migration guide from the old JS scheduler are in [`packages/co
 | `packages/core/src/index.ts` | The public API. Anything not exported here (or from `testing.ts`) is internal. |
 | `packages/core/src/<area>/` | `time/`, `schedule/`, `task/`, `run/`, `execute/`, `scheduler/`, `events/`, `log/`, `store/`, `util/` |
 | `packages/core/src/scheduler/` | `create-scheduler` (composition root), `api` (the `Scheduler` methods), `planner` (timers), `dispatcher` (overlap, slots, starting attempts), `dispatch-ends` (skips, dropped runs, the runaway guard), `run-guards` (runaway guard, skip messages), `settle` (after an attempt: history, retry or end), `sequence` (`endSequence`: the one place a run request ends), `children` (dependents, `when` and joins), `controls` + `pause` (trigger/pause/remove/cancel), `runtime` + `registry` (per-task state; the durable part is `task/task-state.ts`), `persistence` (claim, restore, save, stop with a state store) with `lease-keeper`, `state-saver` and `restore`, `catch-up` (activating a task: missed runs, startup run, planning), `open-occurrences` (runs a stop or crash cut short) |
+| `packages/core/src/store/` | `store` (the `Store` interface), `memory-store` + `run-index` (history and cursors), `memory-state-store` (for tests), `file-store` with `file-io`, `file-lease`, `file-state`, `file-history`, `file-cache`, `stored-task` (the versioned state form), `lease` (lease rules), `contract/` (`storeContract`) |
+| `packages/store-sqlite/` | `SqliteStore` on `node:sqlite`: `sqlite-store`, `schema` (pragmas, versions), `history`, `lease`, `errors`. Its tests run core from source (Vitest alias). |
 | `packages/core/test/` | Mirrors `src/`. `helpers/` holds the fake-clock scheduler, `local()` dates and the property sweep. |
 | `packages/core/test/scheduler/regressions.test.ts` | One named test per bug ever fixed |
 | `scripts/guards/` | Guard tests: repo rules as tests (see *The suite is the linter*) |
@@ -27,14 +29,14 @@ User docs and the migration guide from the old JS scheduler are in [`packages/co
 | `.github/workflows/` | `ci.yml` (every push and PR), `release.yml` (publishes a package when a `<folder>-v<version>` tag is pushed) |
 | `docs/` | Topic docs (`docs/core/`), plans and audits. Conventions in `docs/README.md`. |
 | `examples/` | Runnable samples, type-checked and run in CI |
-| `vitest.config.ts` | The `core` project (TZ=UTC) plus one DST project per time zone |
+| `vitest.config.ts` | The `core` project (TZ=UTC), one DST project per time zone, and `store-sqlite` (core aliased to its sources) |
 
 ## Commands
 
 ```sh
 npm run build          # tsc -b
 npm run typecheck      # repo scripts + every package's src and tests (incl. test/types/*.types.ts)
-npm test               # all Vitest projects: core (UTC), DST zones, guards
+npm test               # all Vitest projects: core (UTC), DST zones, store-sqlite, guards
 npm run check:packages # after build
 npm run smoke          # after build; needs `npm run`, not plain node (uses npm_execpath)
 npm run examples       # after build; runs examples/*/main.ts
@@ -110,6 +112,7 @@ project (alone: `npx vitest run --project guards`). Need a new rule? **Add a gua
 | `import-layers.test.ts` | core areas import downward only; a new area must be given a layer (rule 9) |
 | `file-size.test.ts` | 250 lines for sources and scripts, 400 for tests (rule 9) |
 | `house-syntax.test.ts` | no `enum`, `namespace` or `private`/`protected`/`public` modifiers |
+| `package-imports.test.ts` | packages other than core import only `node:*`, their own files and core's public entry points |
 | `no-skipped-tests.test.ts` | no `.skip`, `.only`, `.todo`, `.fails`, `xit`/`fit` |
 
 How to write one:

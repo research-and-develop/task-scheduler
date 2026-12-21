@@ -1,0 +1,80 @@
+# @research-and-develop/task-scheduler-store-sqlite
+
+A SQLite state store for [`@research-and-develop/task-scheduler`](https://www.npmjs.com/package/@research-and-develop/task-scheduler):
+task state, the lease and run history in one database file, on Node's built-in `node:sqlite`. No dependencies.
+
+```sh
+npm install @research-and-develop/task-scheduler @research-and-develop/task-scheduler-store-sqlite
+```
+
+Node.js 24 or newer, and `@research-and-develop/task-scheduler` 0.2.x.
+
+```ts
+import { createScheduler } from '@research-and-develop/task-scheduler';
+import { SqliteStore } from '@research-and-develop/task-scheduler-store-sqlite';
+
+const store = new SqliteStore({ path: './data/scheduler.db' });
+const scheduler = createScheduler({ store });
+scheduler.add({ name: 'report', schedule: { hours: 7 }, catchUp: 'once', action: sendReport });
+await scheduler.start();
+
+process.once('SIGTERM', () =>
+    scheduler.stop().finally(() => {
+        store.close(); // the scheduler never closes a store
+        process.exit(0);
+    })
+);
+```
+
+With a state store, pauses, run counts and `times`, failure streaks, last runs and `every` countdowns survive a
+restart, and runs missed while the service was down are made up (`catchUp: 'once'`) or reported. How all of that
+works is in
+[docs/core/persistence.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/persistence.md).
+
+## Options
+
+```ts
+new SqliteStore({
+    path: './data/scheduler.db', // created with its directory if missing; ':memory:' for tests
+    historyLimit: 1000,          // finished runs kept per task (default 1000)
+    flush: true                  // flush every save to disk (default); false for tests and data you can lose
+});
+```
+
+- `store.path`: the database file, resolved.
+- `store.close()`: closes the connection. Safe to call twice; using the store again reopens it.
+
+## Why SQLite
+
+The core package's `FileStore` needs nothing extra and suits a single small service. `SqliteStore` is the one for
+production:
+- **No gap in the lease check.** Every claim, renewal and save checks the lease in the same transaction as its write,
+  so a scheduler that lost the store (another one took over) can't save anything.
+- **Readers don't get in the way.** The database runs in WAL mode: a backup or the `sqlite3` shell can read it while
+  the scheduler runs, and neither blocks the other.
+- **History is indexed**, so `history()` filters and pages through thousands of runs cheaply.
+
+## Operating
+
+- **Back up** with `sqlite3 scheduler.db ".backup copy.db"` or `VACUUM INTO 'copy.db'`. Don't copy the `.db` file on
+  its own: recent changes may still be in `scheduler.db-wal`.
+- **Keep the file on a local disk.** SQLite's locking is unreliable on network file systems, and on Docker Desktop
+  bind mounts from Windows or macOS; use a named volume.
+- **A reader that stays open for long** (a shell left open) holds back checkpoints, so the `-wal` file grows until it
+  closes. It is capped at 64 MB once checkpoints can run again.
+- **Saves are flushed to disk** (`synchronous = FULL`), so a save survives a power cut. Lease renewals and history
+  records aren't, which in WAL mode can lose the last few of them in a power cut but never corrupts the file.
+- **Errors:** a file that isn't a SQLite database, one written by a newer version of this package, or a database that
+  holds other tables makes `start()` reject with `STORE_INVALID`. Anything else, including a database another
+  connection is writing, is `INTERNAL`, reported through `scheduler:error` and tried again.
+- **Resetting:** with the scheduler stopped, `DELETE FROM tasks WHERE name = 'report'` resets one task; deleting the
+  file (with its `-wal` and `-shm`) resets everything.
+
+## Versions
+
+This package follows core's minor version: 0.1.x works with core 0.2.x. A core release that changes the `Store`
+interface comes with a release of this package.
+
+## License
+
+ISC

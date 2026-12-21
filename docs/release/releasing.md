@@ -63,6 +63,19 @@ hand**, and every later one by the workflow.
 10. **Optional, on GitHub:** *Settings* → *Environments* → `npm`. Limit it to tags matching `*-v*`, and add yourself as
     a required reviewer if you want to approve each publish.
 
+### store-sqlite's first release
+
+`@research-and-develop/task-scheduler-store-sqlite` 0.1.0 is published by hand too, with the steps above and
+`packages/store-sqlite` in place of `packages/core`:
+- **Publish core 0.2.0 first.** Its peer dependency (`^0.2.0`) needs it: `npm publish` doesn't check, but installing
+  store-sqlite does.
+- The tag is `store-sqlite-v0.1.0`.
+- **Each package has its own trusted publisher** (step 8) and its own publishing access (step 9). Set them up on the
+  new package's npmjs.com page.
+- Later versions go through the workflow like core's: `npm version 0.1.1 --workspace packages/store-sqlite
+  --no-git-tag-version`, then the tag `store-sqlite-v0.1.1`.
+- A core release that changes the `Store` interface (0.3.0) needs a store-sqlite release with the new peer range.
+
 ## Every later release (by the workflow)
 
 1. **Bump the version** without tagging:

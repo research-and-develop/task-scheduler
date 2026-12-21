@@ -9,9 +9,9 @@ import { createScheduler, FileStore } from '@research-and-develop/task-scheduler
 const scheduler = createScheduler({ store: new FileStore({ dir: './data/scheduler' }) });
 ```
 
-`FileStore` is built in and needs nothing but Node (see [FileStore](#filestore)). A SQLite store is coming as a
-separate package. Any `Store` of your own with the four state methods below works too, and `createMemoryStateStore()`
-from `/testing` is one for tests.
+`FileStore` is built in and needs nothing but Node. For production, `SqliteStore` from
+[`@research-and-develop/task-scheduler-store-sqlite`](https://github.com/research-and-develop/task-scheduler/tree/master/packages/store-sqlite)
+keeps the same in one SQLite file. See [Choosing a store](#choosing-a-store).
 
 ## What is kept, and what isn't
 
@@ -120,6 +120,18 @@ Two schedulers running the same tasks would run each one twice. So a scheduler h
 The renewal timer doesn't keep Node alive by itself. Clocks that differ between hosts shorten or lengthen the 30
 seconds.
 
+## Choosing a store
+
+| Store | Keeps | For |
+|---|---|---|
+| `MemoryStore` (the default) | History only, in memory | Anything that may forget its state at a restart |
+| `createMemoryStateStore()` from `/testing` | State and history, in memory | Tests of restarts and recovery, with `simulateCrash` |
+| `FileStore` (core) | State and history in a directory: three files | A single small service; nothing extra to install |
+| `SqliteStore` ([store-sqlite](https://github.com/research-and-develop/task-scheduler/tree/master/packages/store-sqlite)) | State and history in one SQLite file | Production: no gap in the lease check, readers never block it, indexed history |
+
+Both `FileStore` and `SqliteStore` are safe for one scheduler, and both take `flush: false` for tests. Any `Store` of
+your own with the four state methods below works too.
+
 ## FileStore
 
 ```ts
@@ -160,7 +172,7 @@ It keeps three files in `dir`, which is created if it's missing:
 - **One holder.** Every save and renewal checks `lease.json` first. Each claim also raises an epoch, and a save won't
   replace a `state.json` written under a newer one, so a scheduler that lost the store can't overwrite its
   successor's state. A takeover can still slip in between a save's check and its write, so for a busy production
-  service prefer the SQLite store once it's out.
+  service prefer `SqliteStore`, which checks and writes in one transaction.
 - `history()` from a second `FileStore` on the same directory (a script reading what the service recorded) sees new
   runs as they're appended. Only one of them may run a scheduler.
 

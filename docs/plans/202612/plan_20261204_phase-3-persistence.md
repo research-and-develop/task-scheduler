@@ -1,7 +1,7 @@
 ---
 type: plan
 title: Phase 3, persistence
-status: in-progress
+status: done
 created: 2026-12-04
 updated: 2026-12-21
 scope: packages/core, packages/store-sqlite
@@ -797,7 +797,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
     - The package setup in N, `SqliteStore`, schema, error mapping, the contract;
     - the source alias and the import guard.
 11. [x] **Smoke test and example.** Two packages packed together, the cross-process restart, `examples/store-sqlite`.
-12. [ ] **Release prep.**
+12. [x] **Release prep.**
     - store-sqlite README, CHANGELOG, LICENSE;
     - `releasing.md` (first publish by hand, its trusted publisher);
     - root README, AGENTS.md.
@@ -896,3 +896,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
     can't mix the two. The file's directory is created if missing.
   - `check-packages.ts` skips comments, since the package's doc comment shows an example import; the new
     `package-imports` guard checks sources and tests.
+- **2026-12-21, M4 steps 11–12:** the smoke test also restarts across two processes on both stores. The store-sqlite
+  README is its npm page and carries its operating notes (backups, network file systems, long readers); `persistence.md`
+  gained *Choosing a store*. Phase 3 is done: core 0.2.0 and store-sqlite 0.1.0 wait for the maintainer to publish,
+  core first.

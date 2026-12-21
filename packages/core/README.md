@@ -235,8 +235,10 @@ const scheduler = createScheduler({ store: new FileStore({ dir: './data/schedule
 ```
 
 It writes `state.json` atomically, appends history to `runs.jsonl` (the last `historyLimit` runs per task, default
-100) and keeps its lease in `lease.json`. A SQLite store is on the way. Any `Store` with `claim`, `renew`, `saveTasks`
-and `release` is a state store too. More in
+100) and keeps its lease in `lease.json`. For production, `SqliteStore` from
+[`@research-and-develop/task-scheduler-store-sqlite`](https://www.npmjs.com/package/@research-and-develop/task-scheduler-store-sqlite)
+keeps the same in one SQLite file. Any `Store` with `claim`, `renew`, `saveTasks` and `release` is a state store too.
+More in
 [docs/core/persistence.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/persistence.md).
 
 ## Testing your schedules

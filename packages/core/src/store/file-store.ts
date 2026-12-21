@@ -40,7 +40,7 @@ interface Files {
  * file, a flush, a rename); history is appended to `runs.jsonl` and compacted as it grows.
  *
  * For a single small service. Between its check of the lease and its write there is a moment in which a
- * takeover can slip in; `SqliteStore` closes it.
+ * takeover can slip in; `SqliteStore` (`@research-and-develop/task-scheduler-store-sqlite`) closes it.
  */
 export class FileStore implements StateStore {
     readonly #dirOption: string;
