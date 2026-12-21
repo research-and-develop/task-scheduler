@@ -3,6 +3,7 @@ import type { StateStore } from '../store/store.ts';
 import type { PersistHooks, SchedulerContext } from './context.ts';
 import { LeaseKeeper } from './lease-keeper.ts';
 import { restoreTask } from './restore.ts';
+import { ago } from './start-report.ts';
 import type { TaskRuntime } from './runtime.ts';
 import { StateSaver } from './state-saver.ts';
 
@@ -57,6 +58,15 @@ export class Persistence {
         this.#claiming = claiming.catch(() => {});
         const claim = await claiming;
         this.#location = claim.location ?? 'the store';
+        const previous = claim.tookOverFrom;
+        if (previous !== undefined) {
+            const now = this.#ctx.options.clock.now();
+            this.#ctx.log(
+                'warn',
+                `took over ${this.#location} from ${previous.owner}, which never gave it back (it crashed or was killed); ` +
+                    `its lease was last renewed ${ago(now, previous.renewedAt)} ago`
+            );
+        }
         for (const task of claim.tasks) this.#entries.set(task.name, task.state);
         this.#saver.activate();
         let restored = 0;

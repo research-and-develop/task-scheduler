@@ -1,10 +1,17 @@
 # Persistence: keeping task state across restarts
 
 By default the scheduler keeps everything in memory, and a restart forgets it. A **state store** keeps each task's
-state, so a restart, a deploy or a crash doesn't wipe it.
+state, so a restart, a deploy or a crash doesn't wipe it. Turning it on takes one line:
 
-> A file store built into the package and a SQLite store are coming. Until then, use a `Store` of your own with the
-> four state methods below, or `createMemoryStateStore()` from `/testing` in tests.
+```ts
+import { createScheduler, FileStore } from '@research-and-develop/task-scheduler';
+
+const scheduler = createScheduler({ store: new FileStore({ dir: './data/scheduler' }) });
+```
+
+`FileStore` is built in and needs nothing but Node (see [FileStore](#filestore)). A SQLite store is coming as a
+separate package. Any `Store` of your own with the four state methods below works too, and `createMemoryStateStore()`
+from `/testing` is one for tests.
 
 ## What is kept, and what isn't
 
@@ -36,7 +43,9 @@ stored.
 **`start()`:**
 1. Checks the task graph.
 2. Claims the store. If another scheduler holds it, `start()` logs `waiting for the store: …` once and tries again
-   every 10 seconds. After `claimTimeout` (default `'2m'`) it rejects with `STORE_LOCKED`, naming the holder.
+   every 10 seconds. After `claimTimeout` (default `'2m'`) it rejects with `STORE_LOCKED`, naming the holder. If it
+   took the store over from a scheduler that never gave it back, it logs a `warn`:
+   `took over <store> from <host>:<pid>:<id>, which never gave it back (it crashed or was killed)`.
 3. Restores every task added so far. A task added later, even after `start()`, gets its state when it's added.
 4. Logs `started with N task(s); restored M from <store> (last saved <time>, <n> ago)`, or
    `first start with <store>, nothing restored`.
@@ -111,6 +120,42 @@ Two schedulers running the same tasks would run each one twice. So a scheduler h
 The renewal timer doesn't keep Node alive by itself. Clocks that differ between hosts shorten or lengthen the 30
 seconds.
 
+## FileStore
+
+```ts
+const store = new FileStore({ dir: './data/scheduler', historyLimit: 100 });
+```
+
+It keeps three files in `dir`, which is created if it's missing:
+
+| File | Holds |
+|---|---|
+| `state.json` | Every task's state, with when and by whom it was saved. Indented, so you can read it, and edit it while the scheduler is stopped. |
+| `runs.jsonl` | Run history, one run per line, in the order recorded. |
+| `lease.json` | Who holds the store: owner, host, process id, when it was last renewed. Deleted at a clean `stop()`. |
+
+- **Writes are atomic.** `state.json` and `lease.json` are written to a temp file, flushed to disk and renamed over
+  the old one, so a crash leaves the old file or the new one, never half of each. Temp files a crash left behind are
+  deleted at the next start.
+- **Every call is synchronous.** A save blocks the event loop for a few milliseconds; in exchange, writes happen in
+  order and a fake-clock test needs no real waiting.
+- **History** keeps the last `historyLimit` runs per task (default 100) for `history()`. New runs are appended
+  without a flush, so a power cut can lose the last few. When the file holds more than twice what is kept plus 1000
+  lines, it is rewritten with only the runs kept; `next` cursors from before still work. A line cut short by a crash
+  is dropped at the next start. About 0.5 KB per run: five tasks every 5 minutes with the default limit keep it under
+  1.5 MB.
+- **Permissions:** on Linux and macOS the directory is created for its owner only (`0700`) and the files are `0600`.
+  Windows ignores these modes. The store refuses a `state.json` or `lease.json` that is a symbolic link.
+- **Errors:** a file it can't read, or a `state.json` from a newer version, fails `start()` with `STORE_INVALID`,
+  naming the file and the way out. A file-system error (permissions, a full disk) is `INTERNAL`, with the path. A
+  directory it can't write fails `start()` at once, not the first save.
+- **One holder.** Every save and renewal checks `lease.json` first. Each claim also raises an epoch, and a save won't
+  replace a `state.json` written under a newer one, so a scheduler that lost the store can't overwrite its
+  successor's state. A takeover can still slip in between a save's check and its write, so for a busy production
+  service prefer the SQLite store once it's out.
+- `history()` from a second `FileStore` on the same directory (a script reading what the service recorded) sees new
+  runs as they're appended. Only one of them may run a scheduler.
+
 ## Guarantees
 
 - **No exactly-once.** State is saved moments after a change, not before an action starts. A run in progress is
@@ -158,6 +203,8 @@ The rules, decided on `request.now` (the scheduler's clock; a store never reads 
   they throw `STORE_LOCKED`.
 - `saveTasks` is atomic: after a crash, all of it is there or none of it. A name in both `put` and `remove` is kept.
 - `release` by another owner does nothing. The store can be claimed again at once.
+- `claim` may return `tookOverFrom` (`{ owner, renewedAt }`) when it took an expired lease that was never given back;
+  the scheduler logs it.
 - A stored task's `state` is JSON the scheduler writes and reads. Store it as is.
 
 `storeContract` from `/testing` checks all of this:

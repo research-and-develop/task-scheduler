@@ -146,7 +146,7 @@ More in [docs/core/retries-and-overlap.md](https://github.com/research-and-devel
 ```ts
 const scheduler = createScheduler({
     logger,             // default consoleLogger() (info and above); silentLogger to mute
-    store,              // run history; default in-memory, historyLimit runs per task (default 100)
+    store,              // run history; default in-memory. new FileStore({ dir }) also keeps task state across restarts
     gracePeriod: '30s', // how long stop() waits for running tasks before cancelling them
     claimTimeout: '2m', // with a state store: how long start() waits while another scheduler holds it
     maxConcurrent: 4,   // at most this many runs at once across all tasks; the rest wait (default: no limit)
@@ -225,8 +225,17 @@ counts and `times`, failure streaks, and the last runs. After a restart or a dep
   them up; `catchUpWithin: '6h'` limits that to recent ones. A catch-up run that is cut short too isn't tried again.
 - **`every` keeps its countdown,** so a daily task restarted every few hours still runs daily.
 
-A file store built into the package and a SQLite store are on the way. Until then, any `Store` with `claim`, `renew`,
-`saveTasks` and `release` is a state store; see
+`FileStore` is built in and keeps it all in a directory, with nothing but Node:
+
+```ts
+import { createScheduler, FileStore } from '@research-and-develop/task-scheduler';
+
+const scheduler = createScheduler({ store: new FileStore({ dir: './data/scheduler' }) });
+```
+
+It writes `state.json` atomically, appends history to `runs.jsonl` (the last `historyLimit` runs per task, default
+100) and keeps its lease in `lease.json`. A SQLite store is on the way. Any `Store` with `claim`, `renew`, `saveTasks`
+and `release` is a state store too. More in
 [docs/core/persistence.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/persistence.md).
 
 ## Testing your schedules

@@ -789,7 +789,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
    - Tests: every row of F, and a catch-up run cut short twice: run once, then reported, never a restart loop.
 7. [x] **Interval countdown (H).** `planner.arm` with a cursor. Tests for each bullet, and repeated restarts inside one
    interval.
-8. [ ] **FileStore.** J1 and J2, the contract, every lease case, corrupt and symlinked files, compaction, the
+8. [x] **FileStore.** J1 and J2, the contract, every lease case, corrupt and symlinked files, compaction, the
    read-only directory.
 9. [ ] **Example and docs.** `examples/core-persistence`, `docs/core/persistence.md` with the *Operating* section,
    README, the known limitations, every "until Phase 3". Then the release commit for core 0.2.0; the maintainer tags it.
@@ -850,3 +850,20 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
   - **`planner.arm(runtime, countdownFrom)`** takes the countdown start as a number, not a cursor object.
   - **The opening and closing hooks** are called from `dispatcher.submit` (open), `skipRun` and `endSequence` (close),
     so every way a request ends goes through one of them. The catch-up start hook runs in the dispatcher's launch.
+- **2026-12-21, M3 step 8 (FileStore):**
+  - **The previous holder is reported through `StoreClaim.tookOverFrom`** (`{ owner, renewedAt }`), and the scheduler
+    logs the `warn`: a store has no logger. `createMemoryStateStore` sets it too. The owner id already names the host
+    and pid.
+  - **`release` deletes `lease.json`,** so a lease still there at claim always means a holder that didn't stop
+    cleanly. The epoch therefore continues from the higher of `lease.json`'s and `state.json`'s.
+  - **Temp files are named `<file>.<pid>-<random>.tmp`,** per store instance, not after the owner id: it contains `:`,
+    which Windows doesn't allow in file names.
+  - **Two more modules:** `store/file-state.ts` (reading and writing `state.json`) and `store/run-index.ts` (the per-task
+    index and cursor rules, now shared with `MemoryStore`, whose behaviour is unchanged).
+  - **History is re-read whenever `runs.jsonl` changed size,** so `history()` from a second instance on the same
+    directory sees new runs. Only the lease holder (or a store that records runs) cuts a torn line or compacts; a
+    reader never writes.
+  - **A save reads `state.json` back and applies `put` and `remove` to it,** so the file is the only source of truth
+    and an instance that didn't claim can't drop entries.
+  - The symlink test runs where the OS lets the test make one (Linux CI; Windows only in developer mode), and the
+    read-only-directory test on POSIX as a non-root user.

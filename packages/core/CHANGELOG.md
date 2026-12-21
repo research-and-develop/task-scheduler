@@ -8,9 +8,13 @@
   keeps pauses, run counts, `times`, failure streaks and last runs. `start()` restores them; changes are saved as
   they happen and once more at `stop()`. The code's definition still wins: only state is restored, and a task whose
   trigger changed starts its schedule counts over.
+- **`FileStore`:** a state store in a directory, built on `node:fs` alone: `new FileStore({ dir: './data/scheduler' })`.
+  `state.json` is replaced atomically, history is appended to `runs.jsonl` and compacted as it grows (`historyLimit`
+  runs per task, default 100), and the lease is kept in `lease.json`.
 - **One scheduler per store,** through a lease renewed every 10 s. A second scheduler waits in `start()` for up to the
   new `claimTimeout` option (default `'2m'`), then rejects with `STORE_LOCKED`. A scheduler that loses its lease
-  reports `STORE_LOCKED`, cancels its runs and stops at once.
+  reports `STORE_LOCKED`, cancels its runs and stops at once. Taking over from one that crashed is logged as a `warn`
+  (`StoreClaim.tookOverFrom`).
 - **Missed runs are made up or reported.** With a state store, runs that came due while the scheduler was down, and a
   run a crash or `stop()` cut short, are found at `start()`. The new task option `catchUp: 'once'` makes them up with
   one run (trigger `catch-up`); `catchUpWithin` limits that to recent ones. With the default `catchUp: 'skip'`, they

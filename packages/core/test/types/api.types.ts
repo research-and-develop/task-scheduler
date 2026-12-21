@@ -38,6 +38,8 @@ import {
     type CatchUpPolicy,
     type RunTrigger,
     type SkipReason,
+    FileStore,
+    type FileStoreOptions,
     ErrorCode
 } from '../../src/index.ts';
 import { createMemoryStateStore, simulateCrash, storeContract, type ContractRunner } from '../../src/testing.ts';
@@ -267,3 +269,14 @@ createScheduler({ claimTimeout: true });
 // @ts-expect-error: a stored task's name is a string
 const badTask: StoredTask = { name: 1, state: {} };
 void badTask;
+
+// FileStore: a state store in a directory
+const fileOptions: FileStoreOptions = { dir: './data/scheduler', historyLimit: 50 };
+const fileStore = new FileStore(fileOptions);
+createScheduler({ store: fileStore });
+const fileDir: string = fileStore.dir;
+void fileDir;
+// @ts-expect-error: FileStore needs a directory
+new FileStore({ historyLimit: 5 });
+const tookOver: StoreClaim = { tasks: [], tookOverFrom: { owner: 'host:1:abc', renewedAt: 0 } };
+void tookOver;

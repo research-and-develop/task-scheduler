@@ -31,6 +31,11 @@ export interface StoreClaim {
     readonly location?: string;
     /** When the previous scheduler last saved, epoch ms, if known. */
     readonly lastSavedAt?: number;
+    /**
+     * Set when the claim took an expired lease another owner never gave back (it crashed or was killed):
+     * that owner and when it last renewed, epoch ms. The scheduler logs it as a `warn`.
+     */
+    readonly tookOverFrom?: { readonly owner: string; readonly renewedAt: number };
 }
 
 /**

@@ -25,11 +25,13 @@ export function createMemoryStateStore(options: MemoryStoreOptions = {}): StateS
         listRuns: query => history.listRuns(query),
         claim(request): StoreClaim {
             if (!mayClaim(lease, request)) throw lockedError(lease, request, LOCATION);
+            const previous = lease;
             lease = { owner: request.owner, renewedAt: request.now };
             return {
                 tasks: [...tasks].map(([name, json]): StoredTask => ({ name, state: JSON.parse(json) as unknown })),
                 location: LOCATION,
-                ...(lastSavedAt === undefined ? {} : { lastSavedAt })
+                ...(lastSavedAt === undefined ? {} : { lastSavedAt }),
+                ...(previous === undefined || previous.owner === request.owner ? {} : { tookOverFrom: previous })
             };
         },
         renew(request) {

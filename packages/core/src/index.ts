@@ -61,6 +61,8 @@ export type { ConsoleLoggerOptions, LogEntry, Logger, LogLevel } from './log/log
 
 export { MemoryStore } from './store/memory-store.ts';
 export type { MemoryStoreOptions } from './store/memory-store.ts';
+export { FileStore } from './store/file-store.ts';
+export type { FileStoreOptions } from './store/file-store.ts';
 export type { LeaseRequest, Store, StoreClaim, StoredTask, StorePage } from './store/store.ts';
 
 export { ErrorCode, ScheduleError, TaskFailure, TaskSchedulerError } from './errors.ts';
