@@ -16,6 +16,9 @@
   one run (trigger `catch-up`); `catchUpWithin` limits that to recent ones. With the default `catchUp: 'skip'`, they
   are reported: one start-report line and `run:skipped` with reason `missed`. A catch-up run is tried at most once, so
   a run that crashes the process can't put it in a restart loop. Windows are made up only once they have fully passed.
+- **`every` keeps its countdown across restarts.** With a state store, the next run is counted from the end of the
+  last one, not from the restart: an `every: '1d'` task restarted every few hours still runs daily. A countdown that
+  ran out while stopped is a missed run, decided by `catchUp`.
 - New error codes `STORE_LOCKED` and `STORE_INVALID` (a stored entry that can't be read, or was written by a newer
   version).
 - `/testing`: `createMemoryStateStore()` and `simulateCrash(scheduler)`, and `storeContract` checks the state rules

@@ -223,6 +223,7 @@ counts and `times`, failure streaks, and the last runs. After a restart or a dep
 - **Missed runs are found.** Runs that came due while the scheduler was down, and a run a crash or `stop()` cut short,
   are reported at start (`run:skipped`, reason `missed`). With `catchUp: 'once'`, one run (trigger `catch-up`) makes
   them up; `catchUpWithin: '6h'` limits that to recent ones. A catch-up run that is cut short too isn't tried again.
+- **`every` keeps its countdown,** so a daily task restarted every few hours still runs daily.
 
 A file store built into the package and a SQLite store are on the way. Until then, any `Store` with `claim`, `renew`,
 `saveTasks` and `release` is a state store; see

@@ -787,7 +787,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
    - `'catch-up'` and `'missed'`;
    - `scheduler/catch-up.ts`.
    - Tests: every row of F, and a catch-up run cut short twice: run once, then reported, never a restart loop.
-7. [ ] **Interval countdown (H).** `planner.arm` with a cursor. Tests for each bullet, and repeated restarts inside one
+7. [x] **Interval countdown (H).** `planner.arm` with a cursor. Tests for each bullet, and repeated restarts inside one
    interval.
 8. [ ] **FileStore.** J1 and J2, the contract, every lease case, corrupt and symlinked files, compaction, the
    read-only directory.
@@ -836,3 +836,17 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
     store lists every task from the first start and the consistency test holds for re-added tasks.
   - **`simulateCrash`** reaches the scheduler through a hidden method under a registered symbol, so it works across
     copies of the package without widening the public `Scheduler` type.
+- **2026-12-21, M2 (steps 5–7),** one commit per step:
+  - **`update()` may clear `catchUp` and `catchUpWithin`** (`null` only), not set them. Without that, a task with
+    `catchUp` could never be switched to `after`, since a switch must clear the old kind's keys. A value is rejected
+    with INVALID_ARGUMENT.
+  - **Making up a run that was cut short doesn't count toward `times` again.** It was counted when it came due. Only a
+    catch-up that covers a missed occurrence counts one (`countsTowardTimes` on the run). Counting every catch-up, as
+    F said, would end a `times: 3` task after two real occurrences if the second one crashed.
+  - **The open occurrence a restored task owes is put back into its open count** at activation, so `openSince` stays
+    the earliest of everything open, whatever the process opens or closes next.
+  - **"Cut short twice" has its own entry** in the missed-runs line. A new miss after it is decided as usual in the
+    same start.
+  - **`planner.arm(runtime, countdownFrom)`** takes the countdown start as a number, not a cursor object.
+  - **The opening and closing hooks** are called from `dispatcher.submit` (open), `skipRun` and `endSequence` (close),
+    so every way a request ends goes through one of them. The catch-up start hook runs in the dispatcher's launch.

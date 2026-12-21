@@ -32,8 +32,11 @@ export class Planner {
      * Each firing counts as an occurrence (for `times`), before the next run is planned. With
      * `times: n`, the n-th firing leaves the task `done` while that run may still be in progress;
      * an `every` schedule finds that out when the run ends and it is planned again.
+     *
+     * `countdownFrom`: after a restart, where an `every` schedule's countdown started (the end of its last
+     * run), so it continues instead of starting over. Only for that first plan.
      */
-    arm(runtime: TaskRuntime): void {
+    arm(runtime: TaskRuntime, countdownFrom?: number): void {
         const { task } = runtime;
         if (
             task.trigger.kind !== 'schedule' ||
@@ -50,7 +53,11 @@ export class Planner {
         const { clock, random } = this.#ctx.options;
         const { lastScheduledFor: last, occurrences: count } = runtime.state;
         const cursor: ScheduleCursor =
-            last === undefined ? { after: clock.now(), count } : { after: Math.max(clock.now(), last), last, count };
+            countdownFrom !== undefined
+                ? { after: countdownFrom, count }
+                : last === undefined
+                  ? { after: clock.now(), count }
+                  : { after: Math.max(clock.now(), last), last, count };
 
         let next: number | null;
         try {

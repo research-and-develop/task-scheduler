@@ -86,6 +86,17 @@ scheduler.add({ name: 'report', schedule: { hours: 7 }, catchUp: 'once', catchUp
   with a state store came too late for, and occurrences a late timer jumped over (a laptop asleep, a blocked event
   loop).
 - The `missed runs` line is a `warn` if a cron, window or one-off task is listed, and `info` if only `every` tasks are.
+
+### `every` keeps its countdown
+
+`every` counts from the end of the previous run, and a restart doesn't start that over. After a restart, the countdown
+continues from the end of the last run (or from a later `resume()`):
+- **Time left:** the next run is when the countdown runs out, as if nothing had happened. An `every: '1d'` task
+  restarted every 6 hours still runs daily.
+- **Ran out while stopped:** that's a missed run, decided by `catchUp` as above. With `'skip'`, the countdown starts
+  again from now; with `'once'`, the catch-up runs at once and the countdown starts from its end.
+- **First start, or the code changed the period:** the countdown starts from now, as without a state store.
+- `runOnStart` runs at once and counts from the end of that run, as always.
 - Without a state store nothing can be found: `start()` warns about each task with `catchUp: 'once'`.
 
 ## One scheduler per store
