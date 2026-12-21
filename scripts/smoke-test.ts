@@ -1,7 +1,8 @@
 /**
- * Installs the packed core package into a throwaway project and uses it the way consumers do:
- * ESM import, CommonJS require, a short real-clock run, and a strict TypeScript type-check
- * with `skipLibCheck: false`. Run after `npm run build`:
+ * Installs the packed packages (core and store-sqlite, together) into a throwaway project and uses them the
+ * way consumers do: ESM import, CommonJS require, a short real-clock run, a restart across two processes on a
+ * FileStore and a SqliteStore, and a strict TypeScript type-check with `skipLibCheck: false`.
+ * Run after `npm run build`:
  *   node scripts/smoke-test.ts
  */
 import { execFileSync } from 'node:child_process';
@@ -48,12 +49,47 @@ assert.equal(scheduler.state, 'stopped');
 console.log('esm ok', seen.length, 'runs');
 `,
 
+    // Run twice, as two processes: "first" runs and saves, "second" must find what the first saved.
+    'persist.mjs': `
+import { createScheduler, FileStore, silentLogger } from '@research-and-develop/task-scheduler';
+import { SqliteStore } from '@research-and-develop/task-scheduler-store-sqlite';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const phase = process.argv[2];
+const stores = { file: new FileStore({ dir: 'data/files' }), sqlite: new SqliteStore({ path: 'data/scheduler.db' }) };
+const counts = phase === 'first' ? {} : JSON.parse(readFileSync('data/counts.json', 'utf8'));
+for (const [kind, store] of Object.entries(stores)) {
+    const scheduler = createScheduler({ store, logger: silentLogger })
+        .add({ name: 'tick', schedule: { every: 50 }, action: () => 'ok' });
+    await scheduler.start();
+    if (phase === 'first') {
+        await new Promise(resolve => setTimeout(resolve, 230));
+    } else {
+        const restored = scheduler.get('tick')?.runCount;
+        assert.equal(restored, counts[kind], kind + ': runCount restored from the first process');
+        const { runs } = await scheduler.history({ task: 'tick' });
+        assert.equal(runs.length, counts[kind], kind + ': history from the first process');
+    }
+    await scheduler.stop();
+    counts[kind] = scheduler.get('tick')?.runCount;
+    assert.ok(counts[kind] >= 2, kind + ': tick ran repeatedly');
+}
+stores.sqlite.close();
+writeFileSync('data/counts.json', JSON.stringify(counts));
+console.log('persist ' + phase + ' ok', JSON.stringify(counts));
+`,
+
     'cjs.cjs': `
 const assert = require('node:assert/strict');
 const core = require('@research-and-develop/task-scheduler');
 const testing = require('@research-and-develop/task-scheduler/testing');
+const sqlite = require('@research-and-develop/task-scheduler-store-sqlite');
 assert.equal(typeof core.createScheduler, 'function');
+assert.equal(typeof core.FileStore, 'function');
 assert.equal(typeof testing.seededRandom, 'function');
+assert.equal(typeof testing.storeContract, 'function');
+assert.equal(typeof sqlite.SqliteStore, 'function');
 console.log('cjs ok');
 `,
 
@@ -73,6 +109,14 @@ scheduler.add(load).add(save);
 void scheduler.trigger(save, { input: { usd: 2 } });
 // @ts-expect-error: save's input is { usd: number }
 void scheduler.trigger(save, { input: 'not rates' });
+
+// State stores from both packages, and the store contract for a store of your own.
+import { FileStore, type Store } from '@research-and-develop/task-scheduler';
+import { SqliteStore } from '@research-and-develop/task-scheduler-store-sqlite';
+import { storeContract } from '@research-and-develop/task-scheduler/testing';
+const stores: Store[] = [new FileStore({ dir: 'data', flush: false }), new SqliteStore({ path: 'data.db' })];
+createScheduler({ store: stores[0] });
+storeContract({ describe: (_name, body) => body(), it: () => {} }, () => new SqliteStore({ path: ':memory:' }));
 `,
 
     'tsconfig.json': JSON.stringify({
@@ -91,18 +135,21 @@ void scheduler.trigger(save, { input: 'not rates' });
 };
 
 try {
-    npm(['pack', '-w', 'packages/core', '--pack-destination', work], root);
-    const tarball = readdirSync(work).find(name => name.endsWith('.tgz'));
-    if (tarball === undefined) throw new Error('npm pack produced no tarball');
+    npm(['pack', '-w', 'packages/core', '-w', 'packages/store-sqlite', '--pack-destination', work], root);
+    const tarballs = readdirSync(work).filter(name => name.endsWith('.tgz'));
+    if (tarballs.length !== 2) throw new Error(`npm pack produced ${tarballs.length} tarball(s), expected 2`);
 
     const consumer = join(work, 'consumer');
     mkdirSync(consumer);
     for (const [name, content] of Object.entries(files)) {
         writeFileSync(join(consumer, name), content);
     }
-    npm(['install', join(work, tarball), '--no-audit', '--no-fund'], consumer);
+    // Installed together, so store-sqlite's peer dependency is met by this core.
+    npm(['install', ...tarballs.map(name => join(work, name)), '--no-audit', '--no-fund'], consumer);
 
     process.stdout.write(run(process.execPath, ['esm.mjs'], consumer));
+    process.stdout.write(run(process.execPath, ['persist.mjs', 'first'], consumer));
+    process.stdout.write(run(process.execPath, ['persist.mjs', 'second'], consumer));
     process.stdout.write(run(process.execPath, ['cjs.cjs'], consumer));
     run(process.execPath, [join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', '.'], consumer);
     console.log('typescript consumer ok');

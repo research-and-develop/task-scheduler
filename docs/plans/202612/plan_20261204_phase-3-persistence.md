@@ -796,7 +796,7 @@ Each step is one commit. Each keeps `npm run check` green, updates the README, C
 10. [x] **store-sqlite package.**
     - The package setup in N, `SqliteStore`, schema, error mapping, the contract;
     - the source alias and the import guard.
-11. [ ] **Smoke test and example.** Two packages packed together, the cross-process restart, `examples/store-sqlite`.
+11. [x] **Smoke test and example.** Two packages packed together, the cross-process restart, `examples/store-sqlite`.
 12. [ ] **Release prep.**
     - store-sqlite README, CHANGELOG, LICENSE;
     - `releasing.md` (first publish by hand, its trusted publisher);
