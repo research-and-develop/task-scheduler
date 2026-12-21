@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Persistence. Nothing changes for a scheduler without a state store: the default store keeps run history in memory,
+as before. Pass `new FileStore({ dir })` to keep task state across restarts.
+
 ### Added
 
 - **Task state can survive restarts.** A state store (a `Store` with `claim`, `renew`, `saveTasks` and `release`)
@@ -38,6 +41,8 @@
 
 - **New values in two unions:** `RunTrigger` gains `'catch-up'` and `SkipReason` gains `'missed'`. Code with an exhaustive
   `switch` over either needs a case for them.
+- **A custom `Store` with some, but not all, of `claim`, `renew`, `saveTasks` and `release`** (methods it had for its
+  own reasons) now makes `createScheduler()` throw a `TypeError`. With all four it is treated as a state store.
 - **Requires Node.js 24 or newer** (was 22.12). Node 22 reaches its end of life in April 2027, and persistence (next)
   builds on `node:sqlite`, which works without a flag or a warning on every Node 24. On Node 22, stay on 0.1.x.
 
@@ -50,6 +55,10 @@
 - **Docs:**
   - The README says which event listeners are still worth keeping once a logger sees every problem.
   - `update()`: when to use it, why a change lasts only until restart, and how to keep one in your own config.
+  - [docs/core/persistence.md](https://github.com/research-and-develop/task-scheduler/blob/master/docs/core/persistence.md):
+    persistence, missed runs, `FileStore`, and running it: Docker volumes, stopping in time (Docker, `pm2-runtime`,
+    systemd), resetting state, backups.
+  - A new example, `examples/core-persistence`: a restart on a `FileStore` with a missed run made up.
 
 ## 0.1.1 (2026-12-04)
 

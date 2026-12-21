@@ -138,7 +138,7 @@ It keeps three files in `dir`, which is created if it's missing:
   the old one, so a crash leaves the old file or the new one, never half of each. Temp files a crash left behind are
   deleted at the next start.
 - **Every call is synchronous.** A save blocks the event loop for a few milliseconds; in exchange, writes happen in
-  order and a fake-clock test needs no real waiting.
+  order and a fake-clock test needs no real waiting. Each lease renewal (every 10 s) is one small flushed write.
 - **History** keeps the last `historyLimit` runs per task (default 100) for `history()`. New runs are appended
   without a flush, so a power cut can lose the last few. When the file holds more than twice what is kept plus 1000
   lines, it is rewritten with only the runs kept; `next` cursors from before still work. A line cut short by a crash
@@ -178,6 +178,68 @@ the same clear error, and no task runs with wrong state in the meantime.
 One task's entry that can't be read only resets that task, with a `STORE_INVALID` `scheduler:error`; its entry is
 replaced at the next save. An entry written by a newer version of the scheduler is left untouched, and the task runs
 with fresh state in this process.
+
+## Operating
+
+### In Docker
+
+Keep the store's directory on a volume, or every new container starts fresh:
+
+```yaml
+services:
+  worker:
+    image: my-worker
+    volumes:
+      - scheduler-data:/app/data/scheduler   # new FileStore({ dir: '/app/data/scheduler' })
+    stop_grace_period: 45s                   # longer than gracePeriod; see below
+volumes:
+  scheduler-data:
+```
+
+- An image that runs as a non-root user needs the directory to be theirs: `RUN mkdir -p /app/data/scheduler && chown
+  node:node /app/data/scheduler` before `USER node`. A bind mount needs the same on the host.
+- Add the directory to `.gitignore` and `.dockerignore`, so local state never ends up in a commit or an image.
+- Run one replica per store, and deploy stop-first. A second container waits in `start()` while the first holds the
+  store, up to `claimTimeout`.
+
+### Stopping in time
+
+`stop()` waits up to `gracePeriod` (default 30 s) for running tasks, then saves and gives the store back. Whatever
+stops the process must wait longer than that, or the final save is cut off. State is also saved as it changes, so
+that loses at most the last few moments, but runs in progress are cut short (and made up or reported at the next
+start).
+
+- **Docker** sends `SIGTERM`, then `SIGKILL` after 10 s by default. Raise `stop_grace_period` (Compose) or `docker
+  stop -t`, or lower `gracePeriod`.
+- **`pm2-runtime`** kills the app 1.6 s after the stop signal by default (`kill_timeout`). Its auto-exit check can also
+  end the container a few seconds into a stop, whatever `kill_timeout` says: a stopping app doesn't count as online.
+  Run it with `--no-auto-exit` and a `kill_timeout` above `gracePeriod`, or run `node` directly (with `init: true` in
+  Compose, or `docker run --init`, so signals reach it).
+- **systemd** waits `TimeoutStopSec` (90 s by default).
+
+Exit once `stop()` is done: `process.once('SIGTERM', () => scheduler.stop().finally(() => process.exit(0)))`.
+
+### Resetting state
+
+With the scheduler stopped:
+- **One task:** delete its key under `"tasks"` in `state.json`. It starts fresh at the next start, as a new task.
+- **Everything:** delete the directory (or move it aside, to keep it).
+
+To resume paused tasks at start without touching the files, read the names from your own configuration:
+
+```ts
+await scheduler.start();
+for (const name of (process.env.RESUME_TASKS ?? '').split(',').filter(Boolean)) scheduler.resume(name);
+```
+
+### Backups and moving
+
+- `state.json` is always replaced in one step, so copying the directory while the scheduler runs gives a consistent
+  `state.json` (and a `runs.jsonl` that may lack the last few runs).
+- **Restoring a backup acts like an outage since it was saved:** counts go back to what they were, and runs since then
+  count as missed, decided by each task's `catchUp`.
+- **Moving the directory to another host works.** If the old host didn't stop cleanly, the new one waits until the old
+  lease expires (30 s by the new host's clock) and logs that it took over.
 
 ## Writing a state store
 
@@ -232,3 +294,6 @@ await clock.advance('30s');   // the lease expires
 const second = createScheduler({ clock, store }).add(task);
 await second.start();         // restores what the first one saved
 ```
+
+A `FileStore` works with the fake clock too, but every 10 simulated seconds renew its lease with a real, flushed
+write: a simulated day is thousands of writes. Use `createMemoryStateStore()` for tests that cover hours or days.

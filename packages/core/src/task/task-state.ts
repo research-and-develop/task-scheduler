@@ -8,8 +8,8 @@ import type { RunRecord } from '../run/types.ts';
 export type PauseReason = 'user' | 'failures';
 
 /**
- * The durable part of a task's state: plain, JSON-safe data that a persistent store can save and
- * load as-is (Phase 3). Everything that only makes sense inside one process (timers, attempts in
+ * The durable part of a task's state: plain, JSON-safe data that a state store saves and loads
+ * as-is. Everything that only makes sense inside one process (timers, attempts in
  * progress, queues, retries, fan-in joins holding action results) stays on the scheduler's runtime.
  */
 export interface TaskState {

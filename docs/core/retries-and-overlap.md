@@ -106,8 +106,9 @@ called: `task:paused` is emitted with `reason: 'failures'`, its status is `pause
 - **`pause()` on a task that paused itself** does nothing and keeps the reason `failures`; `pauseGroup()` doesn't
   list it. While paused, a manual run that succeeds doesn't reset the count.
 
-> **Counted per process until persistence lands (Phase 3).** The count and the paused state live in memory; a restart
-> starts the task unpaused with a count of 0.
+> **Across restarts:** with a state store (`FileStore`), the count and the pause are kept, and `start()` logs each
+> restored pause as a `warn` with the way out. Without one they live in memory, and a restart starts the task unpaused
+> with a count of 0. See [persistence.md](persistence.md).
 
 ## Fan-in
 

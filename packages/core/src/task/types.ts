@@ -73,7 +73,7 @@ interface TaskBase<Args, Result> {
     /**
      * Pause the task after this many failed run sequences in a row (1 to 1000), as if `pause()` were called
      * (`task:paused` with reason `failures`). A success resets the count; `resume()` does too after such a
-     * pause. Counted per process until Phase 3.
+     * pause. The count and the pause survive restarts with a state store; without one, per process.
      */
     pauseAfterFailures?: number;
 }

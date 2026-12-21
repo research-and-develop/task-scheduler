@@ -46,8 +46,8 @@ export interface ScheduleBounds {
  *
  * `from` and `until` take a Date, epoch ms or an ISO string. A date-time string without an offset is local
  * time. A date-only string (`'2026-12-24'`) is local midnight for `from` and the end of that local day for
- * `until`. Both ends are inclusive. Until Phase 3 (persistence), `times` is counted per process: a restart
- * counts from 0 again.
+ * `until`. Both ends are inclusive. `times` counts on across restarts with a state store (`FileStore`);
+ * without one it is counted per process, and a restart counts from 0 again.
  */
 export interface BoundsInput {
     /** No run before this. */

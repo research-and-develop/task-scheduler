@@ -172,9 +172,9 @@ first, while that run is in progress). An `every` task finds out it is done when
 
 **`runOnStart`** ignores `from` and `times`, but respects `until`: once `until` has passed, the startup run is left out.
 
-> **Counted per process until persistence lands (Phase 3).** `times` counts occurrences in memory, like every other
-> runtime state today. A restart counts from 0 again, so a task with `times: 4` restarted after two runs runs four
-> more times. `from` and `until` are fixed instants and aren't affected.
+> **Across restarts:** with a state store (`FileStore`), `times` keeps counting, so a task with `times: 4` restarted
+> after two runs runs twice more. Without one, it counts in memory and a restart counts from 0 again. `from` and
+> `until` are fixed instants and aren't affected. See [persistence.md](persistence.md).
 
 **Previews and `matches()`:** `nextRuns()` counts its own runs, so it shows the limited series; `nextRun()` assumes
 none have happened. `matches()` is false before `from` and after `until`; it can't judge `times`, which needs the

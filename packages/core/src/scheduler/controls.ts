@@ -62,7 +62,8 @@ export interface SchedulerControls {
      * - A disabled task is enabled again. A paused task stays paused. Run counts, history and the failure
      *   count are kept. `runOnStart` applies at the next `start()`.
      *
-     * Emits `task:updated`. Changes last for this process only, until Phase 3 adds persistence.
+     * Emits `task:updated`. Changes last for this process only: at every start, the code's definition
+     * applies again, even with a state store (which keeps state, not definitions).
      * Throws UNKNOWN_TASK, INVALID_STATE while stopping or stopped, INVALID_ARGUMENT for a malformed patch,
      * INVALID_TASK or ScheduleError for an invalid result, and UNKNOWN_PARENT or DEPENDENCY_CYCLE.
      */

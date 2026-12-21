@@ -14,6 +14,7 @@ which resolves to the built workspace package.
 | [`core-runtime-control`](core-runtime-control/main.ts) | `pause`/`resume`, `pauseGroup`/`resumeGroup`, `trigger` on a paused task, `remove` and `HAS_DEPENDENTS`, `add` while running, `stop({ gracePeriod })`, `state` |
 | [`core-observability`](core-observability/main.ts) | A custom `Logger` (routing on `meta`), `consoleLogger`, `ctx.log`, every event, `scheduler:error`, a custom `Store` over `MemoryStore`, `createId`, snapshots, `await using` |
 | [`core-failures`](core-failures/main.ts) | `defineTask` and typed `ctx.input`, a `when: 'failed'` handler, `TaskFailure` with `retryable: false`, `pauseAfterFailures`, the snapshot's `pause` and `lastFailure`, `update()`, `resume()`, `settled()`, `describeTrigger`, paging `history()` |
+| [`core-persistence`](core-persistence/main.ts) | `FileStore`: counts and history across a restart, a missed window made up with `catchUp: 'once'` and `catchUpWithin`, missed `every` runs reported |
 | [`core-testing`](core-testing/main.ts) | `createFakeClock` and `seededRandom` from `/testing`: a simulated week of cron, window, `every` and dependent tasks in milliseconds |
 
 ```sh
