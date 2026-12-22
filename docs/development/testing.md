@@ -33,7 +33,7 @@ project (alone: `npx vitest run --project guards`). Need a new rule? **Add a gua
 
 | Guard | Enforces |
 |---|---|
-| `real-time.test.ts` | `Date.now()`, `new Date()`, `Math.random()`, timers and `AbortSignal.timeout` only in their home module (rules 1, 5) |
+| `real-time.test.ts` | `Date.now()`, `new Date()`, `Math.random()`, timers, `Atomics.wait` and `AbortSignal.timeout` only in their home module (rules 1, 5) |
 | `bounded-loops.test.ts` | no loop without a condition (rule 4) |
 | `module-state.test.ts` | no top-level `let`/`var` in package sources (rule 7) |
 | `import-layers.test.ts` | core areas import downward only; a new area must be given a layer (rule 9) |

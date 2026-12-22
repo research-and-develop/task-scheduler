@@ -35,6 +35,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
         enabled: true,
         touch: () => persistence?.hooks.touch(),
         track: (write: Promise<unknown>) => persistence?.hooks.track(write),
+        lost: (cause: unknown) => persistence?.hooks.lost(cause),
         removed: (name: string) => persistence?.hooks.removed(name)
     };
     const ctx = createContext(resolved, () => lifecycle.running, stateStore === undefined ? NO_PERSISTENCE : hooks);

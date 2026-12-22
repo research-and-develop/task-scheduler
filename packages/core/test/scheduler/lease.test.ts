@@ -188,6 +188,49 @@ describe('leases: fencing', () => {
     });
 });
 
+describe('leases: a store that refuses a run record', () => {
+    /** A store whose `recordRun` fails with `code` once `broken`. */
+    async function refusing(code: string, how: 'throws' | 'rejects') {
+        const { store, saves } = mirroredStore();
+        let broken = false;
+        const recordRun: typeof store.recordRun = record => {
+            if (!broken) return store.recordRun(record);
+            const error = Object.assign(new Error('refused'), { code });
+            if (how === 'throws') throw error;
+            return Promise.reject(error);
+        };
+        const run = makePersistent({ store: { ...store, recordRun } });
+        await run.scheduler.add(hourly).add({ ...hourly, name: 'y' }).start();
+        return { ...run, saves, breakIt: () => void (broken = true) };
+    }
+
+    it.each(['throws', 'rejects'] as const)('fences once, without reporting each record, when it %s STORE_LOCKED', async how => {
+        const { scheduler, errors, clock, breakIt } = await refusing(ErrorCode.STORE_LOCKED, how);
+        breakIt();
+        const records = await Promise.all([scheduler.trigger('x'), scheduler.trigger('y')]);
+        expect(records.map(record => record?.outcome)).toEqual(['success', 'success']);
+        await clock.flush();
+        expect(errors).toEqual([
+            expect.objectContaining({
+                code: ErrorCode.STORE_LOCKED,
+                message: 'lost the store at the in-memory state store; stopping',
+                cause: expect.objectContaining({ message: 'refused' })
+            })
+        ]);
+        expect(scheduler.state).toBe('stopped');
+    });
+
+    it('reports any other error and keeps running', async () => {
+        const { scheduler, errors, clock, breakIt } = await refusing(ErrorCode.INTERNAL, 'throws');
+        breakIt();
+        await scheduler.trigger('x');
+        await clock.flush();
+        expect(errors.map(error => error.message)).toEqual(['the store failed to record a run']);
+        expect(scheduler.state).toBe('running');
+        await scheduler.stop();
+    });
+});
+
 describe('leases: a store that cannot be claimed', () => {
     it('rejects start() with the store error at once, and stays idle', async () => {
         const inner = createMemoryStateStore();

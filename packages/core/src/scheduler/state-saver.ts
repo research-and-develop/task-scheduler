@@ -1,4 +1,5 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
+import { isLocked } from '../store/lease.ts';
 import type { LeaseRequest, StateStore, StoredTask } from '../store/store.ts';
 import type { StoredTaskState } from '../store/stored-task-read.ts';
 import { NOTHING_KEPT, toStoredState, type KeptFields } from '../store/stored-task.ts';
@@ -173,7 +174,7 @@ export class StateSaver {
     }
 
     #failed(error: unknown): void {
-        if ((error as { code?: unknown } | null)?.code === ErrorCode.STORE_LOCKED) {
+        if (isLocked(error)) {
             this.deactivate();
             this.#onLocked(error);
             return;

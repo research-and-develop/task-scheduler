@@ -476,10 +476,10 @@ Steps 3, 4, 7, 8, 9 and 10 all touch the `FileStore` files. Do them in order.
 - [x] 4. `lease.json` format, version and `expiresAfterMs`; the holder's expiry in core's lease rules and `SqliteStore` (`expires_ms`), with a contract case (A3).
 - [x] 5. `v` on history lines, newer lines' raw bytes kept through compaction while recent; fixtures updated (`file-history.test.ts`, `file-store-restart.test.ts`, `file-store.test.ts`, `lease.test.ts`) (A3).
 - [x] 6. SQLite schema description, migration loop, table check, reset tests for both stores; `toStoredRun` caps and skipping bad records in both stores (A4, A5).
-- [ ] 7. Split `file-io.ts`; `fs-retry.ts` and `sleepSync` with the guard rule; full writes and temp cleanup; `syncDir` codes (B5, C1, C5).
-- [ ] 8. `file-claim.ts`: the seven claim steps, deterministic tests (fresh lock, stale lock, the lock taken away before step 3 and before step 6, three claimers on one stale lock, a clean release then a claim keeps the epoch rising, `EPERM` with no lock), and a multi-process test asserting one winner per round (B4).
-- [ ] 9. `renew` and `release` hardening, cleanup inside the lock (B4).
-- [ ] 10. `recordRun` only by the holder, fence on its `STORE_LOCKED`; reload on the file mark; contract case (B6, L2).
+- [x] 7. Split `file-io.ts`; `fs-retry.ts` and `sleepSync` with the guard rule; full writes and temp cleanup; `syncDir` codes (B5, C1, C5).
+- [x] 8. `file-claim.ts`: the seven claim steps, deterministic tests (fresh lock, stale lock, the lock taken away before step 3 and before step 6, three claimers on one stale lock, a clean release then a claim keeps the epoch rising, `EPERM` with no lock), and a multi-process test asserting one winner per round (B4).
+- [x] 9. `renew` and `release` hardening, cleanup inside the lock (B4).
+- [x] 10. `recordRun` only by the holder, fence on its `STORE_LOCKED`; reload on the file mark; contract case (B6, L2).
 - [ ] 11. Lease keeper: fence clock from the last success, one attempt in flight with a deadline, the three fence causes, one retry; tests with `jump` (a sleep with a healthy store keeps running, after a takeover fences, a hung store fences before 30 s, a renewal started at 19.99 s that hangs) (B1, L6).
 - [ ] 12. `whenFresh` gate wrapping the schedule and retry timer callbacks, the re-checks, the queue cleared at `stop()`; tests: the audit's stall reproduction, `pause()`/`update()`/`remove()`/`stop()` while a due is queued, a retry abandoned while queued, a dropped due seen as missed by the next holder (B2).
 - [ ] 13. `elapsed` renewal timer; a `setTime` back by an hour renews within 10 s (B3).
@@ -625,3 +625,22 @@ reviewing design choices 5–10.
   - **The SQLite schema description is `{ migrations, tables }`.** Its version is the number of migrations, and the first
     one creates the tables, so "create" and "migrate" can't drift apart.
   - **An invalid or over-an-hour `expires_ms` in SQLite is ignored** (the request's expiry counts), rather than refused.
+- **2026-12-22, M2 (steps 7-10):**
+  - **The claim lock is its own file, `store/claim-lock.ts`;** `store/file-claim.ts` has the claim and release steps on
+    top of it. The reading half of the file operations stays in `file-io.ts`, the writing half is `file-write.ts`.
+  - **Step 3's check runs right before the rename,** after the lease's temp file is written and flushed. A flush can take
+    tens of milliseconds, which would otherwise sit between the check and the write.
+  - **A broken lock is checked after it was moved aside.** Two processes may judge one lock stale, and the slower one then
+    moves the faster one's new lock. It sees that by the mark, and gives up instead of claiming.
+  - **A scheduler waiting for a live lease never takes the lock:** it reads the lease first. So a waiting replica isn't in
+    the way of the holder's `release`.
+  - **A claim whose write fails because its lock was broken** (the other claimer cleaned up its temp file) is
+    `STORE_LOCKED`, which `start()` retries, not `INTERNAL`.
+  - **Windows retries also cover opening a file to read or append,** which fails there too (`EBUSY`, measured). Writing
+    isn't repeated once a file is open.
+  - **`release` has no `now` of its own,** so it uses the last request's. A waiting replica may then judge its lock stale;
+    that's harmless, since the replica finds a live lease or none.
+  - **History compares the file's size after its own append** with what it should be, so a line somebody else added just
+    before isn't missed.
+  - **The multi-process test counts every `claim()` that returned,** not who still held the store later. The first version
+    of the test passed with the lock removed; this one fails.

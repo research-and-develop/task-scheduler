@@ -1,4 +1,5 @@
-import { invalidFile, readJson, writeAtomic } from './file-io.ts';
+import { invalidFile, readJson } from './file-io.ts';
+import { writeAtomic } from './file-write.ts';
 
 /** Marks `state.json` as this store's, so a stray JSON file in the directory isn't mistaken for it. */
 export const STATE_FORMAT = 'task-scheduler/file-store';

@@ -126,8 +126,8 @@ seconds.
 |---|---|---|
 | `MemoryStore` (the default) | History only, in memory | Anything that may forget its state at a restart |
 | `createMemoryStateStore()` from `/testing` | State and history, in memory | Tests of restarts and recovery, with `simulateCrash` |
-| `FileStore` (core) | State and history in a directory: three files | A single small service; nothing extra to install |
-| `SqliteStore` ([store-sqlite](https://github.com/research-and-develop/task-scheduler/tree/master/packages/store-sqlite)) | State and history in one SQLite file, its own or your application's (`shared: true`) | Production: no gap in the lease check, readers never block it, indexed history |
+| `FileStore` (core) | State and history in a directory of a few files | A single small service; nothing extra to install |
+| `SqliteStore` ([store-sqlite](https://github.com/research-and-develop/task-scheduler/tree/master/packages/store-sqlite)) | State and history in one SQLite file, its own or your application's (`shared: true`) | Production: checks the lease and writes in one transaction, readers never block it, indexed history |
 
 Both `FileStore` and `SqliteStore` are safe for one scheduler, and both take `flush: false` for tests. Any `Store` of
 your own with the four state methods below works too.
@@ -138,13 +138,14 @@ your own with the four state methods below works too.
 const store = new FileStore({ dir: './data/scheduler', historyLimit: 100 });
 ```
 
-It keeps three files in `dir`, which is created if it's missing:
+It keeps these files in `dir`, which is created if it's missing:
 
 | File | Holds |
 |---|---|
 | `state.json` | Every task's state, with when and by whom it was saved. Indented, so you can read it. |
 | `runs.jsonl` | Run history, one run per line, in the order recorded. |
 | `lease.json` | Who holds the store: owner, host, process id. Its modification time is when the lease was last renewed. Deleted at a clean `stop()`. |
+| `claim.lock` | There for the few milliseconds a scheduler takes to claim or release the store, so only one does at a time. One a crash left behind is replaced after 10 s. |
 
 - **Writes are atomic.** `state.json` and `lease.json` are written to a temp file, flushed to disk and renamed over
   the old one, so a crash leaves the old file or the new one, never half of each. Temp files a crash left behind are
@@ -156,6 +157,9 @@ It keeps three files in `dir`, which is created if it's missing:
 - **A file it wrote itself isn't read again** until something else changes it (judged by its inode, size and
   modification time), so a save doesn't re-read `state.json`. An edit by hand, or another scheduler taking over, is
   noticed at the next call.
+- **On Windows, another program can block a file** by having it open for a moment (antivirus, a backup, an indexer, an
+  editor). The store tries again for about 0.3 s, blocking meanwhile, before the call fails with `INTERNAL`. A failed
+  save or renewal is then tried again later, as after any other failure; a failed history record is lost.
 - **`flush: false`** skips flushing writes to disk (fsync). Saves get several times faster. A crash of the process
   still loses nothing, but a power cut can lose the last saves or leave `state.json` unreadable (`STORE_INVALID`).
   Use it for tests and for data you can lose; keep the default in production.
@@ -172,10 +176,14 @@ It keeps three files in `dir`, which is created if it's missing:
   naming the file and the way out. A `lease.json` that isn't a lease can simply be deleted, with the scheduler
   stopped: it holds no task state. A file-system error (permissions, a full disk) is `INTERNAL`, with the path. A
   directory it can't write fails `start()` at once, not the first save.
-- **One holder.** Every save and renewal checks `lease.json` first. Each claim also raises an epoch, and a save won't
-  replace a `state.json` written under a newer one, so a scheduler that lost the store can't overwrite its
-  successor's state. A takeover can still slip in between a save's check and its write, so for a busy production
-  service prefer `SqliteStore`, which checks and writes in one transaction.
+- **One holder.** Schedulers starting at the same moment take turns through `claim.lock`, and one of them gets the
+  store. Every save, renewal and history record checks `lease.json` first. Each claim also raises an epoch, and a save
+  won't replace a `state.json` written under a newer one, so a scheduler that lost the store can't overwrite its
+  successor's state.
+- **What files can't rule out:** a process that freezes for over 10 s (a paused VM) in the instant between its last check
+  and its write. Another scheduler may take over meanwhile, and the late write can land on top. If that write was a
+  claim, two schedulers may hold the store until the next renewal, at most 10 s later. `SqliteStore` checks and writes
+  in one transaction, so it has no such moment: prefer it when that matters.
 - `history()` from a second `FileStore` on the same directory (a script reading what the service recorded) sees new
   runs as they're appended. Only one of them may run a scheduler.
 
@@ -302,6 +310,8 @@ The rules, decided on `request.now` (the scheduler's clock; a store never reads 
   `TaskSchedulerError` with code `STORE_LOCKED` that names the holder.
 - `renew` and `saveTasks` work for the holder, even after its lease expired, as long as nobody took it. Otherwise
   they throw `STORE_LOCKED`.
+- `recordRun` may refuse records after the scheduler lost or released the lease, but only with `STORE_LOCKED`. The
+  scheduler then stops, as after a refused save. A store whose records can't collide may keep accepting them.
 - `saveTasks` is atomic: after a crash, all of it is there or none of it. A name in both `put` and `remove` is kept.
 - `release` by another owner does nothing. The store can be claimed again at once.
 - `claim` may return `tookOverFrom` (`{ owner, renewedAt }`) when it took an expired lease that was never given back;

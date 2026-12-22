@@ -1,6 +1,7 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { FinishedRun } from '../run/run-task.ts';
 import type { RunRecord } from '../run/types.ts';
+import { isLocked } from '../store/lease.ts';
 import { toStoredRun } from '../store/stored-run.ts';
 import { retryDelayMs } from '../task/retry.ts';
 import type { SchedulerContext } from './context.ts';
@@ -88,18 +89,23 @@ function scheduleRetry(deps: SettleDeps, runtime: TaskRuntime, run: PendingRun, 
 }
 
 function recordRun(ctx: SchedulerContext, record: RunRecord): void {
-    const report = (error: unknown) =>
+    const failed = (error: unknown) => {
+        if (ctx.persist.enabled && isLocked(error)) {
+            ctx.persist.lost(error);
+            return;
+        }
         ctx.reportError(
             new TaskSchedulerError(ErrorCode.INTERNAL, 'the store failed to record a run', { task: record.task, cause: error }),
             record.task
         );
+    };
     try {
         const pending = ctx.options.store.recordRun(toStoredRun(record));
         if (pending instanceof Promise) {
             ctx.persist.track(pending);
-            pending.catch(report);
+            pending.catch(failed);
         }
     } catch (error) {
-        report(error);
+        failed(error);
     }
 }

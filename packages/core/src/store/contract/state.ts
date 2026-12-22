@@ -1,6 +1,7 @@
 /** The state part of the store contract: leases and saving tasks (only for state stores). */
 import assert from 'node:assert/strict';
 import { ErrorCode } from '../../errors.ts';
+import type { RunRecord } from '../../run/types.ts';
 import { STATE_METHODS, type LeaseRequest, type StateStore, type Store } from '../store.ts';
 import type { ContractRunner } from './store-contract.ts';
 
@@ -96,6 +97,27 @@ export function stateContract({ describe, it }: ContractRunner, createStore: () 
             await store.release('b');
             const { tasks } = await store.claim(as('c', T0 + EXPIRES + 2));
             assert.equal(tasks.find(task => task.name === 'x')?.state, 'b');
+        });
+
+        it('records runs while the lease is held; after a release it may refuse them, but only with STORE_LOCKED', async () => {
+            const store = await stateStore();
+            if (store === undefined) return;
+            const at = new Date(T0).toISOString();
+            const run = (id: string): RunRecord => ({ id, task: 'x', trigger: 'manual', attempt: 1, scheduledFor: at, startedAt: at, outcome: 'success' });
+            await store.claim(as('a'));
+            await store.recordRun(run('held'));
+            await store.release('a');
+            let refused = false;
+            try {
+                await store.recordRun(run('late'));
+            } catch (error) {
+                assert.ok(isLocked(error), `refused with ${String(error)}`);
+                refused = true;
+            }
+            await store.claim(as('b', T0 + 1));
+            await store.recordRun(run('again'));
+            const { runs } = await store.listRuns({ limit: 10 });
+            assert.deepEqual(runs.map(({ id }) => id), refused ? ['again', 'held'] : ['again', 'late', 'held']);
         });
 
         it('can be claimed at once after release; a release by another owner does nothing', async () => {

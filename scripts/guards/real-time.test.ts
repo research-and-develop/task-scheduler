@@ -41,6 +41,12 @@ const RULES = [
         instead: 'use the clock'
     },
     {
+        what: 'Atomics.wait',
+        pattern: /\bAtomics\.wait\b/g,
+        homes: ['packages/core/src/time/sleep-sync.ts'], // blocks the thread: only for a synchronous store's short retries
+        instead: 'use `clock.setTimer(at, callback)`, or `sleepSync` in a synchronous store'
+    },
+    {
         what: 'AbortSignal.timeout',
         pattern: /\bAbortSignal\.timeout\b/g,
         homes: [],

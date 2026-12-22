@@ -52,7 +52,12 @@ export interface StoreClaim {
  * counts as expired. Test a store with `storeContract` from `/testing`.
  */
 export interface Store {
-    /** Called once per finished run. Each record gets an increasing sequence number in the order recorded. */
+    /**
+     * Called once per finished run. Each record gets an increasing sequence number in the order recorded.
+     *
+     * A state store may refuse records after its scheduler lost or released the lease, with STORE_LOCKED: the
+     * scheduler then stops, as it does when a save is refused.
+     */
     recordRun(run: RunRecord): void | Promise<void>;
     /**
      * Finished runs matching the query, newest recorded first, at most `query.limit`.

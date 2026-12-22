@@ -15,12 +15,14 @@ export interface PersistHooks {
     touch(): void;
     /** A history write in progress, which `stop()` waits for before the final save. */
     track(write: Promise<unknown>): void;
+    /** The store refused a history write because this scheduler lost the lease: stop, once. */
+    lost(cause: unknown): void;
     /** A task was removed: its stored entry goes in the next save. */
     removed(name: string): void;
 }
 
 /** The hooks of a scheduler whose store keeps history only. */
-export const NO_PERSISTENCE: PersistHooks = Object.freeze({ enabled: false, touch() {}, track() {}, removed() {} });
+export const NO_PERSISTENCE: PersistHooks = Object.freeze({ enabled: false, touch() {}, track() {}, lost() {}, removed() {} });
 
 /** What the scheduler's parts share: options, tasks, events, and safe ways to log and report errors. */
 export interface SchedulerContext {

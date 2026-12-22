@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
-import { invalidFile, parseJson, readFile, touch, writeAtomic, type WriteOptions } from './file-io.ts';
+import { invalidFile, parseJson, readFile } from './file-io.ts';
+import { touch, writeAtomic, type WriteOptions } from './file-write.ts';
 import type { Lease } from './lease.ts';
 
 /** Marks `lease.json` as this store's. */
@@ -20,6 +21,8 @@ export interface FileLease extends Lease {
     readonly expiresAfterMs: number;
     /** Grows by one at every claim, so `state.json` can tell an older holder's late save from the current one's. */
     readonly epoch: number;
+    /** New at every claim: tells the lease this store wrote from one written over it. Empty if a lease has none. */
+    readonly nonce: string;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -36,16 +39,16 @@ export function readLease(path: string): FileLease | undefined {
     if (!isObject(value) || value.format !== LEASE_FORMAT) {
         throw invalidFile(path, `isn't a lease (it needs "format": "${LEASE_FORMAT}")`, FIX);
     }
-    const { owner, epoch, expiresAfterMs } = value;
+    const { owner, epoch, expiresAfterMs, nonce } = value;
     if (typeof owner !== 'string' || !isCount(epoch) || !isCount(expiresAfterMs) || expiresAfterMs === 0 || expiresAfterMs > MAX_EXPIRES_MS) {
         throw invalidFile(path, "isn't a lease (its owner, epoch or expiresAfterMs is missing or wrong)", FIX);
     }
-    return { owner, epoch, expiresAfterMs, renewedAt: file.modifiedMs };
+    return { owner, epoch, expiresAfterMs, nonce: typeof nonce === 'string' ? nonce : '', renewedAt: file.modifiedMs };
 }
 
 /** Writes the lease through a temp file and a rename; the file arrives with `renewedAt` as its modification time. */
-export function writeLease(path: string, temp: string, lease: FileLease, flush: boolean): void {
-    const { owner, epoch, expiresAfterMs, renewedAt } = lease;
+export function writeLease(path: string, temp: string, lease: FileLease, options: Pick<WriteOptions, 'flush' | 'check'>): void {
+    const { owner, epoch, expiresAfterMs, nonce, renewedAt } = lease;
     const doc = {
         format: LEASE_FORMAT,
         version: LEASE_VERSION,
@@ -53,14 +56,14 @@ export function writeLease(path: string, temp: string, lease: FileLease, flush: 
         host: hostname(),
         pid: process.pid,
         epoch,
+        nonce,
         expiresAfterMs,
         claimedAt: new Date(renewedAt).toISOString()
     };
-    const options: WriteOptions = { flush, modifiedMs: renewedAt };
-    writeAtomic(path, temp, `${JSON.stringify(doc, null, 2)}\n`, options);
+    writeAtomic(path, temp, `${JSON.stringify(doc, null, 2)}\n`, { ...options, modifiedMs: renewedAt });
 }
 
-/** Renews the lease: sets the file's modification time to `renewedAt`. */
+/** Renews the lease: sets the file's modification time to `renewedAt`. Does nothing if there is no lease. */
 export function renewLease(path: string, renewedAt: number): void {
     touch(path, renewedAt);
 }

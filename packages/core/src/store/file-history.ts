@@ -1,7 +1,8 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { StoreQuery } from '../run/query.ts';
 import type { RunRecord } from '../run/types.ts';
-import { append, fileSize, readBytes, truncate, writeAtomic } from './file-io.ts';
+import { fileInfo, readBytes } from './file-io.ts';
+import { append, truncate, writeAtomic } from './file-write.ts';
 import { RunIndex } from './run-index.ts';
 import type { StorePage } from './store.ts';
 import { isStoredRun } from './stored-run.ts';
@@ -41,8 +42,8 @@ const toLine = (seq: number, run: RunRecord) => `${JSON.stringify({ v: LINE_VERS
 
 /**
  * Run history in `runs.jsonl`: one `{ v, seq, run }` per line, appended in the order recorded. Queries use an
- * index of the last `historyLimit` runs per task, rebuilt from the file whenever it changed size (another
- * process, or a restart, wrote to it). Cursors are `f:<seq>`.
+ * index of the last `historyLimit` runs per task, rebuilt from the file whenever somebody else changed it (judged by
+ * its inode, size and modification time). Cursors are `f:<seq>`.
  */
 export class FileHistory {
     readonly #path: string;
@@ -54,8 +55,9 @@ export class FileHistory {
     #nextSeq = 0;
     /** The file's other lines: this version's and junk. */
     #lines = 0;
-    /** The file's size when last read or written by this instance; undefined until then. */
-    #size: number | undefined;
+    /** The file as this instance last read or wrote it: its mark (undefined: no file) and its size. */
+    #mark: string | undefined;
+    #size = 0;
     /** Whether this instance made sure the file ends in a whole line, so an append can't glue onto a torn one. */
     #repaired = false;
     #compactFailure: string | undefined;
@@ -81,6 +83,8 @@ export class FileHistory {
      * at least `minSeq`, so a cut or compacted file can't reuse numbers a cursor still holds.
      */
     load(minSeq: number, repair: boolean): void {
+        // Taken before the read: if the file changes in between, the next mark won't match.
+        this.#mark = fileInfo(this.#path)?.mark;
         const bytes = readBytes(this.#path) ?? Buffer.alloc(0);
         let end = bytes.length;
         if (end > 0 && bytes[end - 1] !== NEWLINE) {
@@ -106,8 +110,9 @@ export class FileHistory {
         this.#newer = newer;
         this.#lines = lines;
         this.#nextSeq = Math.max(this.#nextSeq, minSeq, last + 1);
-        this.#size = repair ? end : bytes.length;
+        this.#size = bytes.length;
         if (!repair) return;
+        if (end !== bytes.length) this.#wrote(end);
         this.#repaired = true;
         if (this.#isOver()) {
             try {
@@ -126,15 +131,27 @@ export class FileHistory {
         const line = toLine(seq, run);
         append(this.#path, line);
         this.#lines++;
-        this.#size = (this.#size ?? 0) + Buffer.byteLength(line);
+        this.#wrote(this.#size + Buffer.byteLength(line));
         this.#index.add(run, seq);
         if (this.#isOver()) this.#compactOrReport();
     }
 
     /** Matching runs, newest first. */
     list(query: StoreQuery): StorePage {
-        if (this.#size === undefined || fileSize(this.#path) !== this.#size) this.load(0, false);
+        this.#refresh();
         return this.#index.list(query);
+    }
+
+    /** Reads the file again if it isn't as this instance last saw it. */
+    #refresh(): void {
+        if (fileInfo(this.#path)?.mark !== this.#mark) this.load(0, false);
+    }
+
+    /** This instance changed the file, which should now have `size` bytes. If not, somebody else wrote too. */
+    #wrote(size: number): void {
+        const info = fileInfo(this.#path);
+        this.#size = size;
+        this.#mark = info?.size === size ? info.mark : 'changed';
     }
 
     #isOver(): boolean {
@@ -160,14 +177,15 @@ export class FileHistory {
 
     /**
      * Rewrites the file with only the runs the index keeps, through a temp file and a rename. Lines a newer
-     * version wrote stay, so trying an older version for a while loses no history.
+     * version wrote stay, so trying an older version for a while loses no history. So do runs somebody else added.
      */
     #compact(): void {
+        this.#refresh();
         const kept = this.#index.all();
         const lines = [...this.#newer, ...kept.map(({ seq, run }) => ({ seq, line: toLine(seq, run) }))];
         const text = lines.sort((a, b) => a.seq - b.seq).map(({ line }) => line).join('');
         writeAtomic(this.#path, this.#temp, text, { flush: this.#flush });
         this.#lines = kept.length;
-        this.#size = Buffer.byteLength(text);
+        this.#wrote(Buffer.byteLength(text));
     }
 }

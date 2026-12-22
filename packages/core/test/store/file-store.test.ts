@@ -60,6 +60,7 @@ describe('FileStore', () => {
             host: hostname(),
             pid: process.pid,
             epoch: 1,
+            nonce: expect.stringMatching(/^[0-9a-f-]{36}$/),
             expiresAfterMs: 30_000,
             claimedAt: new Date(T0).toISOString()
         });
@@ -123,9 +124,9 @@ describe('FileStore', () => {
         const first = new FileStore({ dir });
         first.claim(as('a'));
         first.renew(as('a', T0 + 10_000));
-        const takeover = new FileStore({ dir }).claim(as('b', T0 + 40_000));
-        expect(takeover.tookOverFrom).toEqual({ owner: 'a', renewedAt: T0 + 10_000 });
-        new FileStore({ dir }).release('b');
+        const second = new FileStore({ dir });
+        expect(second.claim(as('b', T0 + 40_000)).tookOverFrom).toEqual({ owner: 'a', renewedAt: T0 + 10_000 });
+        second.release('b');
         expect(existsSync(join(dir, 'lease.json'))).toBe(false);
         expect(new FileStore({ dir }).claim(as('c', T0 + 40_001)).tookOverFrom).toBeUndefined();
     });
@@ -178,12 +179,14 @@ describe('FileStore', () => {
         expect(tasks).toEqual([{ name: '__proto__', state: { v: 1 } }, { name: 'constructor', state: 2 }]);
     });
 
-    it('ignores fields it does not know, and deletes temp files a crash left behind', () => {
+    it('ignores fields it does not know, and deletes temp files and broken locks a crash left behind', () => {
         const dir = freshDir();
         mkdirSync(dir);
         const state = { format: 'task-scheduler/file-store', version: 1, savedAt: T0, owner: 'z', epoch: 4, nextSeq: 0, tasks: { x: 1 }, extra: true };
         writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
         writeFileSync(join(dir, 'state.123-abcd.tmp'), '{"half":');
+        writeFileSync(join(dir, 'lease.123-abcd.tmp'), '');
+        writeFileSync(join(dir, 'claim.lock.123-abcd.stale'), '');
         writeFileSync(join(dir, 'notes.tmp'), 'not ours');
         const claim = new FileStore({ dir }).claim(as('a'));
         expect(claim.tasks).toEqual([{ name: 'x', state: 1 }]);
@@ -212,6 +215,7 @@ describe('FileStore: files it cannot use', () => {
         const store = withFile(name, text);
         expect(() => store.claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, `${name} ${problem}`));
         expect(() => store.claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, 'restore it from a backup, or move it aside'));
+        expect(readdirSync(store.dir)).toEqual(['state.json']); // the claim lock is given back
     });
 
     const lease = { format: 'task-scheduler/file-store-lease', version: 1, owner: 'z', epoch: 1, expiresAfterMs: 30_000 };
@@ -259,7 +263,7 @@ describe('FileStore: files it cannot use', () => {
         mkdirSync(dir);
         chmodSync(dir, 0o500);
         try {
-            expect(() => new FileStore({ dir }).claim(as('a'))).toThrow(code(ErrorCode.INTERNAL, `couldn't write ${join(dir, 'lease.json')}`));
+            expect(() => new FileStore({ dir }).claim(as('a'))).toThrow(code(ErrorCode.INTERNAL, `couldn't write ${join(dir, 'claim.lock')}`));
         } finally {
             chmodSync(dir, 0o700);
         }

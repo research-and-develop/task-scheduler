@@ -1,6 +1,7 @@
 import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
+import { isLocked } from '../store/lease.ts';
 import type { LeaseRequest, StateStore, StoreClaim } from '../store/store.ts';
 import type { Timer } from '../time/clock.ts';
 import type { SchedulerContext } from './context.ts';
@@ -14,7 +15,6 @@ export const FENCE_AFTER_MS = LEASE_EXPIRES_MS - RENEW_EVERY_MS;
 /** While another scheduler holds the store, `start()` tries again this often. */
 export const CLAIM_RETRY_MS = 10_000;
 
-const isLocked = (error: unknown) => (error as { code?: unknown } | null)?.code === ErrorCode.STORE_LOCKED;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**

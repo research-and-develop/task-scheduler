@@ -34,12 +34,15 @@ export function mayClaim(lease: Lease | undefined, request: LeaseRequest): boole
     return lease === undefined || lease.owner === request.owner || !isLive(lease, request);
 }
 
+/** Whether a store refused because this scheduler doesn't hold its lease. By code, so any copy of core's error fits. */
+export const isLocked = (error: unknown) => (error as { code?: unknown } | null)?.code === ErrorCode.STORE_LOCKED;
+
 /** STORE_LOCKED, naming the holder, when it last renewed and when its lease expires. */
 export function lockedError(lease: Lease | undefined, request: LeaseRequest, location: string): TaskSchedulerError {
     if (lease === undefined) {
         return new TaskSchedulerError(ErrorCode.STORE_LOCKED, `${location}: this scheduler doesn't hold the lease`);
     }
-    const ago = Math.round((request.now - lease.renewedAt) / 1000);
+    const ago = Math.max(0, Math.round((request.now - lease.renewedAt) / 1000));
     const expires = new Date(lease.renewedAt + lastsMs(lease, request)).toISOString();
     return new TaskSchedulerError(
         ErrorCode.STORE_LOCKED,

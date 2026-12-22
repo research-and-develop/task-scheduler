@@ -43,6 +43,8 @@ export class Persistence {
             enabled: true,
             touch: () => this.#saver.touch(),
             track: write => this.#saver.track(write),
+            // Later, since this is called in the middle of settling a run, and fencing stops the scheduler.
+            lost: cause => queueMicrotask(() => this.#fence(cause)),
             removed: name => {
                 this.#entries.delete(name);
                 this.#saver.removed(name);

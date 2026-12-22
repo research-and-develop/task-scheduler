@@ -4,11 +4,12 @@ import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { StoreQuery } from '../run/query.ts';
 import type { RunRecord } from '../run/types.ts';
 import { CachedFile } from './file-cache.ts';
-import { openDir, remove, removeStaleTemps, tempPath } from './file-io.ts';
+import { claimLease, isLeaseOf, releaseLease, type ClaimFiles, type LeaseIdentity } from './file-claim.ts';
+import { openDir, tempPath } from './file-io.ts';
 import { FileHistory } from './file-history.ts';
-import { readLease, renewLease, writeLease, type FileLease } from './file-lease.ts';
+import { readLease, renewLease, type FileLease } from './file-lease.ts';
 import { readState, writeState, type StateDoc } from './file-state.ts';
-import { lockedError, mayClaim } from './lease.ts';
+import { lockedError } from './lease.ts';
 import type { MemoryStoreOptions } from './memory-store.ts';
 import { parseHistoryLimit } from './run-index.ts';
 import type { LeaseRequest, StateStore, StoreClaim, StorePage, StoredTask } from './store.ts';
@@ -24,12 +25,10 @@ export interface FileStoreOptions extends MemoryStoreOptions {
     flush?: boolean;
 }
 
-interface Files {
-    readonly dir: string;
+interface Files extends ClaimFiles {
     readonly state: CachedFile<StateDoc>;
     readonly lease: CachedFile<FileLease>;
     readonly statePath: string;
-    readonly leasePath: string;
     readonly runsPath: string;
 }
 
@@ -39,8 +38,11 @@ interface Files {
  * milliseconds, and writes happen in the order they're made. `state.json` is replaced atomically (a temp
  * file, a flush, a rename); history is appended to `runs.jsonl` and compacted as it grows.
  *
- * For a single small service. Between its check of the lease and its write there is a moment in which a
- * takeover can slip in; `SqliteStore` (`@research-and-develop/task-scheduler-store-sqlite`) closes it.
+ * For a single small service. Claims take turns through `claim.lock`, so two schedulers starting together can't
+ * both hold the store. What files can't rule out is a process frozen for over 10 s at the very moment it writes the
+ * lease or a save: another one may take over meanwhile, and the late write lands on top. The new holder then notices
+ * at its next renewal, at most 10 s later. `SqliteStore` (`@research-and-develop/task-scheduler-store-sqlite`)
+ * checks and writes in one transaction, so it has no such moment.
  */
 export class FileStore implements StateStore {
     readonly #dirOption: string;
@@ -50,6 +52,10 @@ export class FileStore implements StateStore {
     readonly #flush: boolean;
     #files: Files | undefined;
     #history: FileHistory | undefined;
+    /** The last claim this instance made, also after it released or lost it. Undefined for a store that never claimed. */
+    #claim: LeaseIdentity | undefined;
+    /** The scheduler's last request: what a call that comes without one measures the lease on. */
+    #request: LeaseRequest | undefined;
 
     constructor(options: FileStoreOptions) {
         if (typeof options?.dir !== 'string' || options.dir === '') {
@@ -65,7 +71,12 @@ export class FileStore implements StateStore {
         return this.#files?.dir ?? this.#dirOption;
     }
 
+    /**
+     * Appends the run to `runs.jsonl`. After a claim, only while this store holds the lease (STORE_LOCKED otherwise):
+     * two writers would reuse sequence numbers, and one's compaction would drop the other's runs.
+     */
     recordRun(run: RunRecord): void {
+        if (this.#claim !== undefined && this.#request !== undefined) this.#held(this.#open(), this.#request);
         this.#runs().record(run, () => this.#open().state.get()?.nextSeq ?? 0);
     }
 
@@ -80,30 +91,28 @@ export class FileStore implements StateStore {
      */
     claim(request: LeaseRequest): StoreClaim {
         const files = this.#open();
-        const lease = files.lease.get();
-        if (!mayClaim(lease, request)) throw lockedError(lease, request, files.dir);
-        const state = files.state.get();
-        const epoch = Math.max(lease?.epoch ?? 0, state?.epoch ?? 0) + 1;
-        const claimed: FileLease = { owner: request.owner, renewedAt: request.now, expiresAfterMs: request.expiresAfterMs, epoch };
-        writeLease(files.leasePath, tempPath(files.dir, 'lease', this.#tag), claimed, this.#flush);
-        files.lease.wrote(claimed);
-        removeStaleTemps(files.dir);
+        const { lease: claimed, previous, state } = claimLease(files, request);
+        this.#claim = claimed;
+        this.#request = request;
         this.#runs().load(state?.nextSeq ?? 0, true);
         // `release` deletes the lease, so one that's still there belonged to a holder that crashed or was killed.
-        const tookOver = lease !== undefined && lease.owner !== request.owner;
+        const tookOver = previous !== undefined && previous.owner !== request.owner;
         return {
             tasks: [...(state?.tasks ?? [])].map(([name, value]): StoredTask => ({ name, state: value })),
             location: files.dir,
             ...(state === undefined ? {} : { lastSavedAt: state.savedAt }),
-            ...(tookOver ? { tookOverFrom: { owner: lease.owner, renewedAt: lease.renewedAt } } : {})
+            ...(tookOver ? { tookOverFrom: { owner: previous.owner, renewedAt: previous.renewedAt } } : {})
         };
     }
 
+    /** Sets the lease's modification time. STORE_LOCKED if the lease isn't this store's, before that or after. */
     renew(request: LeaseRequest): void {
         const files = this.#open();
         const lease = this.#held(files, request);
         renewLease(files.leasePath, request.now);
-        files.lease.wrote({ ...lease, renewedAt: request.now });
+        // Another scheduler may have taken over in between: then that was its lease, which the touch did no harm.
+        if (!files.lease.touched({ ...lease, renewedAt: request.now })) this.#held(files, request);
+        this.#request = request;
     }
 
     /**
@@ -113,6 +122,7 @@ export class FileStore implements StateStore {
     saveTasks(request: LeaseRequest, put: readonly StoredTask[], removed: readonly string[]): void {
         const files = this.#open();
         const lease = this.#held(files, request);
+        this.#request = request;
         const current = files.state.get();
         if (current !== undefined && current.owner !== request.owner && current.epoch >= lease.epoch) {
             throw new TaskSchedulerError(
@@ -135,18 +145,19 @@ export class FileStore implements StateStore {
         files.state.wrote(doc);
     }
 
-    /** Deletes `lease.json` if `owner` holds it, so the next start claims the store at once. */
+    /**
+     * Deletes `lease.json` if `owner` claimed it through this store, so the next start claims the store at once.
+     * Throws STORE_LOCKED if another scheduler keeps the claim lock; the lease then expires on its own.
+     */
     release(owner: string): void {
-        const files = this.#open();
-        if (files.lease.get()?.owner !== owner) return;
-        remove(files.leasePath);
-        files.lease.removed();
+        if (this.#claim?.owner !== owner || this.#request === undefined) return;
+        releaseLease(this.#open(), this.#claim, this.#request.now);
     }
 
-    /** The lease, if `request.owner` holds it; STORE_LOCKED otherwise. */
+    /** The lease, if this store holds it for `request.owner`; STORE_LOCKED otherwise. */
     #held(files: Files, request: LeaseRequest): FileLease {
         const lease = files.lease.get();
-        if (lease?.owner !== request.owner) throw lockedError(lease, request, files.dir);
+        if (request.owner !== this.#claim?.owner || !isLeaseOf(lease, this.#claim)) throw lockedError(lease, request, files.dir);
         return lease;
     }
 
@@ -157,6 +168,8 @@ export class FileStore implements StateStore {
             const leasePath = join(dir, 'lease.json');
             this.#files = {
                 dir,
+                tag: this.#tag,
+                flush: this.#flush,
                 statePath,
                 leasePath,
                 runsPath: join(dir, 'runs.jsonl'),
