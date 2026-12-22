@@ -9,7 +9,7 @@ for the details.
 | [`development/`](development/) | Working on the code: [code map](development/code-map.md), [conventions](development/conventions.md), [testing and guards](development/testing.md), [workspace](development/workspace.md) |
 | [`release/`](release/) | [How to release](release/releasing.md): the first publish by hand, then tags and the Release workflow |
 | [`plans/`](plans/) | One plan per piece of work, before and while it is built: `plans/YYYYMM/plan_YYYYMMDD_<slug>.md` |
-| `audits/` | Reviews of the code or the process: `audits/YYYYMM/audit_YYYYMMDD_<slug>.md` (none yet) |
+| [`audits/`](audits/) | Reviews of the code or the process: `audits/YYYYMM/audit_YYYYMMDD_<slug>.md` |
 
 More topic folders (`architecture/`, later `web/` and `cli/`) appear when there is something to put in them.
 Runnable samples live in [`../examples/`](../examples/), not in markdown, so CI keeps them working.
@@ -82,7 +82,10 @@ OpenCode read. Claude Code reads only `.claude/skills/`, and symlinks are unreli
 | 2026-11-27 | [Phase 2, control and reliability](plans/202611/plan_20261127_phase-2-control.md) | done |
 | 2026-11-27 | [Core API upgrade](plans/202611/plan_20261127_core-api-upgrade.md) | done |
 | 2026-12-04 | [Phase 3, persistence](plans/202612/plan_20261204_phase-3-persistence.md) | done |
+| 2026-12-21 | [Persistence hardening before the first release](plans/202612/plan_20261221_persistence-hardening.md) | draft |
 
 ## Audits
 
-None yet.
+| Date | Audit | Status |
+|---|---|---|
+| 2026-12-21 | [Persistence before the first release](audits/202612/audit_20261221_persistence-pre-release.md) | open |
