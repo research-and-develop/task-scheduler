@@ -9,7 +9,10 @@ export type { Timer } from './long-timer.ts';
 export interface Clock {
     /** Current time in epoch milliseconds. */
     now(): number;
-    /** Calls `callback` once at epoch-ms `at` (any distance ahead), never before it. */
+    /**
+     * Calls `callback` once at epoch-ms `at` (any distance ahead), never before it. With `elapsed`, it calls it once
+     * `at - now()` (taken when the timer is set) has passed, even if the clock is set back or forward meanwhile.
+     */
     setTimer(at: number, callback: () => void, options?: TimerOptions): Timer;
 }
 
@@ -19,6 +22,12 @@ export interface TimerOptions {
      * reason Node keeps running. A clock without a process to keep alive (the fake clock) ignores it.
      */
     unref?: boolean;
+    /**
+     * Fire after `at - now()` of elapsed time, taken when the timer is set, whatever happens to the wall clock
+     * meanwhile (an NTP correction, a manual change). For housekeeping that must keep its pace, like lease renewals.
+     * A custom clock that ignores it still works, but its timers move with the wall clock.
+     */
+    elapsed?: boolean;
 }
 
 export interface SystemClockOptions {
@@ -31,6 +40,10 @@ export function systemClock(options: SystemClockOptions = {}): Clock {
     return {
         now,
         setTimer: (at, callback, timer) =>
-            setLongTimer(at, callback, { now, unref: (options.unref ?? false) || (timer?.unref ?? false) })
+            setLongTimer(at, callback, {
+                now,
+                unref: (options.unref ?? false) || (timer?.unref ?? false),
+                elapsed: timer?.elapsed ?? false
+            })
     };
 }

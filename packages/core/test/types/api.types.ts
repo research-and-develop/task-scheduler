@@ -42,7 +42,7 @@ import {
     type FileStoreOptions,
     ErrorCode
 } from '../../src/index.ts';
-import { createMemoryStateStore, simulateCrash, storeContract, type ContractRunner } from '../../src/testing.ts';
+import { createFakeClock, createMemoryStateStore, simulateCrash, storeContract, type ContractRunner, type FakeClock } from '../../src/testing.ts';
 
 const scheduler = createScheduler();
 
@@ -237,10 +237,25 @@ void pausedNames;
 void cancelled;
 
 // Clocks: a timer may ask not to keep the process alive; a custom clock may ignore the option.
-const unrefOption: TimerOptions = { unref: true };
+const unrefOption: TimerOptions = { unref: true, elapsed: true };
+// @ts-expect-error: elapsed is a boolean
+const badElapsed: TimerOptions = { elapsed: 'yes' };
+void badElapsed;
 systemClock().setTimer(0, () => {}, unrefOption).cancel();
 const customClock: Clock = { now: () => 0, setTimer: () => ({ cancel() {} }) };
 void customClock;
+
+// The fake clock: advance, jump (a frozen process) and setTime (a wall-clock step)
+const fakeClock: FakeClock = createFakeClock(new Date(2026, 0, 5));
+const asClock: Clock = fakeClock;
+void asClock;
+void fakeClock.advance('1h').then(() => fakeClock.jump('45s')).then(() => fakeClock.flush());
+fakeClock.setTime(new Date(2026, 0, 5, 9));
+fakeClock.setTime(0);
+// @ts-expect-error: jump takes a duration
+void fakeClock.jump(new Date());
+const pending: number = fakeClock.pendingTimers();
+void pending;
 
 // The store contract runs on any runner with describe() and it()
 const runner: ContractRunner = { describe: (_name, body) => body(), it: () => {} };

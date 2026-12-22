@@ -82,7 +82,7 @@ OpenCode read. Claude Code reads only `.claude/skills/`, and symlinks are unreli
 | 2026-11-27 | [Phase 2, control and reliability](plans/202611/plan_20261127_phase-2-control.md) | done |
 | 2026-11-27 | [Core API upgrade](plans/202611/plan_20261127_core-api-upgrade.md) | done |
 | 2026-12-04 | [Phase 3, persistence](plans/202612/plan_20261204_phase-3-persistence.md) | done |
-| 2026-12-21 | [Persistence hardening before the first release](plans/202612/plan_20261221_persistence-hardening.md) | draft |
+| 2026-12-21 | [Persistence hardening before the first release](plans/202612/plan_20261221_persistence-hardening.md) | in-progress |
 
 ## Audits
 

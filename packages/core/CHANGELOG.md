@@ -37,6 +37,13 @@ as before. Pass `new FileStore({ dir })` to keep task state across restarts.
   `node:test`.
 - `Clock.setTimer(at, callback, { unref })`: a timer that doesn't keep the process alive on its own. `systemClock()`
   honours it; a custom clock may ignore it.
+- `Clock.setTimer(at, callback, { elapsed })`: a timer that waits its delay whatever the wall clock does meanwhile (an
+  NTP correction, a manual change), for housekeeping that must keep its pace. A custom clock may ignore it, and its
+  timers then move with the wall clock.
+- **The fake clock can sleep and change time:** `clock.jump('5m')` lets time pass with nothing firing on the way, then
+  fires what came due, late (a laptop asleep, a paused VM); `clock.setTime(date)` sets the wall clock either way. Its
+  timers now behave like `systemClock`'s after a wall-clock step: each waits its delay, and a wall-clock timer also
+  waits for its time on the new clock.
 
 ### Breaking
 

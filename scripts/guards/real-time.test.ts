@@ -37,7 +37,7 @@ const RULES = [
     {
         what: 'setImmediate',
         pattern: /\bsetImmediate\s*\(/g,
-        homes: ['packages/core/src/testing.ts'], // the fake clock lets async work settle between timers
+        homes: ['packages/core/src/time/fake-clock.ts'], // the fake clock lets async work settle between timers
         instead: 'use the clock'
     },
     {

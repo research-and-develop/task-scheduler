@@ -8,7 +8,9 @@ type-check.
 
 - **Use the fake clock for scheduler tests:** `makeScheduler()` from `test/helpers/scheduler.ts` (`createFakeClock`,
   `seededRandom`, captured `errors` and `logs`). Move time with `clock.advance()` / `advanceTo()`, and let async work
-  settle with `clock.flush()`. Use Vitest fake timers only to test the real `systemClock` / `long-timer`.
+  settle with `clock.flush()`. For a sleep or a stall use `clock.jump()` (nothing fires on the way, then everything
+  overdue fires late); for a wall-clock step use `clock.setTime()`. Use Vitest fake timers only to test the real
+  `systemClock` / `long-timer`.
 - **Write dates in local time** with `local(y, month1to12, d, h, mi, s)`, and assert with `wall(ms)`. The `core`
   project runs in UTC. Anything about wall-clock behaviour also gets a case in `test/schedule/dst.dst.test.ts`, which
   runs in New York, Sydney, Lord Howe and Kolkata.

@@ -1,9 +1,9 @@
 ---
 type: plan
 title: Persistence hardening before the first release
-status: draft
+status: in-progress
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-22
 scope: packages/core, packages/store-sqlite
 related: [../../audits/202612/audit_20261221_persistence-pre-release.md, plan_20261204_phase-3-persistence.md, ../../core/persistence.md]
 ---
@@ -443,7 +443,7 @@ Files that would pass 250 lines are split up front.
 |---|---|---|
 | `time/long-timer.ts` | time | Gains the `elapsed` delay mode (M0) |
 | `time/sleep-sync.ts` | time | `sleepSync` (`Atomics.wait`), the only home (B5) |
-| `testing.ts` → `testing/fake-clock.ts` | – | The fake clock with `jump` and `setTime`, split out of `testing.ts` (M0) |
+| `testing.ts` → `time/fake-clock.ts` | time | The fake clock with `jump` and `setTime`, split out of `testing.ts` (M0) |
 | `task/trigger-key/v1.ts`, `task/trigger-key/index.ts` | task | Versioned keys (A1); `task/trigger-key.ts` goes |
 | `store/stored-task.ts` + `store/stored-task-read.ts` | store | Writing entries / lenient reading and the field table (A2) |
 | `store/stored-run.ts` | store | `toStoredRun` (caps) and the loose record check (A5) |
@@ -470,7 +470,7 @@ Steps 3, 4, 7, 8, 9 and 10 all touch the `FileStore` files. Do them in order.
 
 ## Checklist
 
-- [ ] 1. `FakeClock.jump`, `FakeClock.setTime`, `TimerOptions.elapsed` (system and fake clocks), split `testing/fake-clock.ts`; docs and type tests (M0).
+- [x] 1. `FakeClock.jump`, `FakeClock.setTime`, `TimerOptions.elapsed` (system and fake clocks), split `testing/fake-clock.ts`; docs and type tests (M0).
 - [ ] 2. Versioned trigger and bounds keys in `task/trigger-key/`, `keyVersion` in entries, golden tests, injected-version tests (A1).
 - [ ] 3. Lenient entries: raw entry kept, the field table, loose records, `state.json` top-level fields, no spurious saves; tests in both stores (A2).
 - [ ] 4. `lease.json` format, version and `expiresAfterMs`; the holder's expiry in core's lease rules and `SqliteStore` (`expires_ms`), with a contract case (A3).
@@ -600,3 +600,12 @@ reviewing design choices 5–10.
   too.
 
 ## Changes while building
+
+- **2026-12-22, M0 (step 1):**
+  - **The fake clock lives in `time/fake-clock.ts`,** not `testing/fake-clock.ts`. A `testing/` folder would be a new
+    area needing a layer in `import-layers.test.ts`, while `time/` is already the bottom layer and the fake clock needs
+    only `time/` modules. `testing.ts` re-exports it, and the `setImmediate` home in `real-time.test.ts` moved with it.
+  - **`setLongTimer` counts the elapsed wait itself** (the delay is taken once, when the timer is set, then each chunk
+    is subtracted), so `elapsed` timers need no second clock and stay in the guard's one home for `setTimeout`.
+  - **`setTime` is synchronous** (it fires nothing), and `jump` allows as many firings at one instant as there were
+    timers pending, on top of the loop cap.

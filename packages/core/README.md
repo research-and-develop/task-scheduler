@@ -252,6 +252,9 @@ await scheduler.start();
 await clock.advance('1d'); // fires every due timer in order; no real waiting
 ```
 
+`clock.jump('5m')` lets time pass with nothing firing on the way, then fires what came due, late: a laptop that slept.
+`clock.setTime(date)` sets the wall clock either way, as an NTP correction does.
+
 Writing your own `Store`? `/testing` also exports `storeContract`, the tests every store must pass. It works with any
 runner that has `describe` and `it` (Vitest, Jest, `node:test`):
 

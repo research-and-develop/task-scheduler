@@ -315,6 +315,9 @@ const second = createScheduler({ clock, store }).add(task);
 await second.start();         // restores what the first one saved
 ```
 
+To test a sleep or a clock change, `clock.jump('2m')` lets time pass with nothing firing on the way (then fires what
+came due, late), and `clock.setTime(date)` sets the wall clock either way without any time passing.
+
 A `FileStore` works with the fake clock too, with real files. Each simulated run is real disk writes, so for tests
 that cover days of frequent runs, pass `flush: false` (several times faster), or use `createMemoryStateStore()`
 (no disk at all).
