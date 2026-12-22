@@ -17,7 +17,8 @@ only the file you need.
 | `scripts/check-packages.ts` | Repo rules: zero third-party dependencies, import boundaries, `exports` targets |
 | `scripts/smoke-test.ts` | Packs core and store-sqlite, installs them in a temp project, then imports, requires, type-checks them and restarts across two processes |
 | `scripts/run-examples.ts` | Runs every `examples/<name>/main.ts` against the built packages |
-| `.github/workflows/` | `ci.yml` (every push and PR), `release.yml` (publishes a package when a `<folder>-v<version>` tag is pushed) |
+| `scripts/release-notes.ts` | Prints a version's section of a package's changelog, for its GitHub release |
+| `.github/workflows/` | `ci.yml` (every push and PR), `release.yml` (publishes a package and creates its GitHub release when a `<folder>-v<version>` tag is pushed) |
 | `.agents/skills/` | Project skills (`wiki-plan`, `wiki-audit`, `wiki-doc`); `.claude/skills/` holds stubs that point at them |
 | `docs/` | Topic docs (`docs/core/`, `docs/development/`, `docs/release/`), plans and audits. Conventions in [`docs/README.md`](../README.md). |
 | `examples/` | Runnable samples, type-checked and run in CI |

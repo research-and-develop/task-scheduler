@@ -5,6 +5,10 @@ tag `<package folder>-v<version>` is pushed: `core-v0.1.1` publishes `packages/c
 authenticates with **npm trusted publishing**: no npm token is stored anywhere, and every version gets a provenance
 statement linking it to the commit and workflow run that built it.
 
+After publishing, the workflow creates the version's [GitHub release](https://github.com/research-and-develop/task-scheduler/releases)
+from its section of the package's `CHANGELOG.md` ([`scripts/release-notes.ts`](../../scripts/release-notes.ts)). Core's
+stable versions get the repository's "Latest" badge.
+
 npm can only trust a workflow for a package that already exists, so **a package's first version is published by
 hand**, and every later one by the workflow.
 
@@ -16,7 +20,7 @@ hand**, and every later one by the workflow.
 - **Versions follow semver; under 1.0, a minor bump (0.1 → 0.2) may break the API** and a patch (0.1.0 → 0.1.1) may
   not. A dependency on `^0.1.0` accepts only 0.1.x.
 - **The CHANGELOG is written as you go,** under `## Unreleased` at the top. The release commit turns that heading
-  into `## <version> (<date>)`.
+  into `## <version> (<date>)`, with the date as `YYYY-MM-DD`. The workflow publishes nothing without that section.
 
 ## First release of a package (by hand)
 
@@ -45,7 +49,8 @@ hand**, and every later one by the workflow.
    ```sh
    git tag core-v0.1.0 && git push origin core-v0.1.0
    ```
-   The Release workflow runs, sees that 0.1.0 is on npm, and stops. That also creates the `npm` environment on GitHub.
+   The Release workflow runs, sees that 0.1.0 is on npm, and only creates the GitHub release. That also creates the
+   `npm` environment on GitHub.
 8. **Make the workflow a trusted publisher.** npm's docs say a new trusted publisher that isn't used for a publish
    within about 2 days expires, so do this step when the next release is close, or set it up again if it has expired.
    On npmjs.com, open the package → *Settings* → *Trusted publishing*, choose GitHub Actions, and enter (recent npm
@@ -90,7 +95,8 @@ hand**, and every later one by the workflow.
    git tag core-v0.1.1 && git push origin core-v0.1.1
    ```
 5. **Watch the Release run** in GitHub Actions. It checks the tag against `package.json`, runs the full check, examples
-   and smoke test, and publishes. The npm page then shows the version with a provenance badge.
+   and smoke test, publishes, and creates the GitHub release. The npm page then shows the version with a provenance
+   badge.
 
 A pre-release version (`0.2.0-beta.1`) is published under the npm dist-tag `next`, so `npm install` keeps getting the
 latest stable version.
@@ -102,6 +108,8 @@ latest stable version.
   git push --delete origin core-v0.1.1 && git tag -d core-v0.1.1
   git tag core-v0.1.1 <fixed commit> && git push origin core-v0.1.1
   ```
+- **It's on npm, but the `github-release` job failed:** run the failed job again in GitHub Actions. A release that
+  already exists is left as it is; edit its text on GitHub.
 - **A published version is broken:** publish a fixed patch version. Mark the broken one with
   `npm deprecate @research-and-develop/task-scheduler@0.1.1 "<what's wrong; use 0.1.2>"`. Don't unpublish: npm
   restricts it, and the version number can never be used again anyway.

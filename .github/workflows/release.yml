@@ -1,10 +1,12 @@
-# Release: publishes one package to npm when its tag is pushed.
+# Release: publishes one package to npm when its tag is pushed, then creates its GitHub release.
 #   Tag:      <package folder>-v<version>, e.g. core-v0.1.1 publishes packages/core at 0.1.1.
 #             A pre-release version (0.2.0-beta.1) goes to the npm dist-tag "next" instead of "latest".
 #   Auth:     npm trusted publishing (OIDC). No npm token is stored in GitHub; npm checks that this workflow,
 #             in this repository and environment, is the package's trusted publisher, and adds provenance.
 #   Checks:   the tagged commit is on master, the tag matches package.json, then the same checks as CI.
-#   Skips:    a version that's already on npm, so tagging a hand-published version is harmless.
+#   Skips:    a version that's already on npm, and a GitHub release that already exists. So tagging a
+#             hand-published version only creates its GitHub release, and a failed run can be run again.
+#   Notes:    the version's section of the package's CHANGELOG.md (scripts/release-notes.ts).
 # How to cut a release: docs/release/releasing.md.
 name: Release
 
@@ -27,6 +29,10 @@ jobs:
     permissions:
       contents: read
       id-token: write # lets npm verify which workflow is publishing
+    outputs:
+      dir: ${{ steps.target.outputs.dir }}
+      name: ${{ steps.target.outputs.name }}
+      version: ${{ steps.target.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,6 +78,12 @@ jobs:
             echo "dist_tag=$dist_tag"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Check the changelog has notes for this version
+        env:
+          PACKAGE_DIR: ${{ steps.target.outputs.dir }}
+          VERSION: ${{ steps.target.outputs.version }}
+        run: node scripts/release-notes.ts "$PACKAGE_DIR" "$VERSION"
+
       - name: Check npm supports trusted publishing
         if: steps.target.outputs.published == 'false'
         run: |
@@ -97,3 +109,38 @@ jobs:
           PACKAGE_DIR: ${{ steps.target.outputs.dir }}
           DIST_TAG: ${{ steps.target.outputs.dist_tag }}
         run: npm publish --workspace "$PACKAGE_DIR" --access public --provenance --tag "$DIST_TAG"
+
+  # A job of its own, so the one that installs packages and publishes can't write to the repository.
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # creates the release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_DIR: ${{ needs.publish.outputs.dir }}
+          NAME: ${{ needs.publish.outputs.name }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME already has a GitHub release"
+            exit 0
+          fi
+          node scripts/release-notes.ts "$PACKAGE_DIR" "$VERSION" > "$RUNNER_TEMP/notes.md"
+          # The repository has one "Latest" badge: it's for core's stable versions.
+          flags=(--latest=false)
+          case "$VERSION" in
+            *-*) flags+=(--prerelease) ;;
+            *) if [ "$PACKAGE_DIR" = packages/core ]; then flags=(--latest); fi ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$NAME@$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

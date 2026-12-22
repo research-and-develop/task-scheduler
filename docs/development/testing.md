@@ -41,6 +41,7 @@ project (alone: `npx vitest run --project guards`). Need a new rule? **Add a gua
 | `house-syntax.test.ts` | no `enum`, `namespace` or `private`/`protected`/`public` modifiers |
 | `package-imports.test.ts` | packages other than core import only `node:*`, their own files and core's public entry points |
 | `no-skipped-tests.test.ts` | no `.skip`, `.only`, `.todo`, `.fails`, `xit`/`fit` |
+| `release-notes.test.ts` | each package's changelog has dated notes for its current version (they become its GitHub release) |
 | `skills.test.ts` | each project skill has a Claude Code stub with the same frontmatter, and its links resolve |
 
 How to write one:

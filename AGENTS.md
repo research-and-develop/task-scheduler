@@ -41,7 +41,7 @@ packages/core/src/      index.ts (the public API) and areas, top to bottom: sche
                         events/ store/ · schedule/ log/ · time/ util/ errors.ts
 packages/core/test/     mirrors src/; helpers/ (fake-clock scheduler, local() dates); regressions.test.ts
 packages/store-sqlite/  SqliteStore on node:sqlite; its tests run core from source
-scripts/                guards/ (repo rules as tests), check-packages, smoke-test, run-examples
+scripts/                guards/ (repo rules as tests), check-packages, smoke-test, run-examples, release-notes
 docs/  examples/  .agents/skills/
 ```
 
