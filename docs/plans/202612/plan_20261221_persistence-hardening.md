@@ -1,7 +1,7 @@
 ---
 type: plan
 title: Persistence hardening before the first release
-status: in-progress
+status: done
 created: 2026-12-21
 updated: 2026-12-22
 scope: packages/core, packages/store-sqlite
@@ -488,7 +488,7 @@ Steps 3, 4, 7, 8, 9 and 10 all touch the `FileStore` files. Do them in order.
 - [x] 16. `SqliteStore` and `FileStore` serialization errors; large task filters (C4).
 - [x] 17. Docs (D), AGENTS.md and the code map.
 - [x] 18. CHANGELOGs (core 0.2.0, store-sqlite 0.1.0) edited in place; audit findings marked fixed, audit `resolved`.
-- [ ] 19. `npm run check`, `npm run examples` and `npm run smoke` green on Windows locally and on CI (Linux and Windows).
+- [x] 19. `npm run check`, `npm run examples` and `npm run smoke` green on Windows locally and on CI (Linux and Windows).
 
 **Test notes:**
 - Windows-only tests (holding a file from a child process) are `itIf(win32)`. The retry bound is also tested
@@ -668,5 +668,5 @@ reviewing design choices 5–10.
     `process.on` instead of `once` is enough.
   - **macOS `fsync` was a wrong finding for `FileStore`** (L14): Node already asks for a full flush. SQLite doesn't by
     default, so that is documented for `SqliteStore`.
-  - **Step 19 waits for CI:** the check, the examples and the smoke test pass on Windows, and the test suite in a Linux
-    container.
+  - **Step 19:** CI is green on `650a670`: the check, examples and smoke test on Linux, and the test suite on Linux and
+    Windows with Node 24 and the latest Node. The check, examples and smoke test also pass on Windows locally.
