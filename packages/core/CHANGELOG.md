@@ -21,6 +21,8 @@ as before. Pass `new FileStore({ dir })` to keep task state across restarts.
   reports `STORE_LOCKED`, cancels its runs and stops at once; a store may refuse a history record that way too. After a
   sleep, a blocked event loop or a clock change it renews first: it carries on if nobody took over, and starts nothing
   that came due if somebody did. Taking over from one that crashed is logged as a `warn` (`StoreClaim.tookOverFrom`).
+- **`stop()` always ends, and says what was lost.** The final save is tried three times and reported if it fails. A store
+  that doesn't answer is waited for only for the rest of the grace period (5 to 30 s).
 - **Missed runs are made up or reported.** With a state store, runs that came due while the scheduler was down, and a
   run a crash or `stop()` cut short, are found at `start()`. The new task option `catchUp: 'once'` makes them up with
   one run (trigger `catch-up`); `catchUpWithin` limits that to recent ones. With the default `catchUp: 'skip'`, they

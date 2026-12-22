@@ -6,6 +6,7 @@ import type { LeaseRequest, StateStore, StoreClaim } from '../store/store.ts';
 import type { Timer } from '../time/clock.ts';
 import type { SchedulerContext } from './context.ts';
 import { LEASE_EXPIRES_MS, LeaseRenewal } from './lease-renewal.ts';
+import { noAnswer, settlesWithin, STORE_ANSWER_MS } from './settles-within.ts';
 
 /** While another scheduler holds the store, `start()` tries again this often. */
 export const CLAIM_RETRY_MS = 10_000;
@@ -122,7 +123,9 @@ export class LeaseKeeper {
         if (!this.#held) return;
         this.drop();
         try {
-            await this.#store.release(this.owner);
+            const releasing = Promise.resolve(this.#store.release(this.owner));
+            if (!(await settlesWithin(this.#ctx.options.clock, STORE_ANSWER_MS, releasing))) throw noAnswer(STORE_ANSWER_MS);
+            await releasing;
         } catch (error) {
             this.#ctx.reportError(new TaskSchedulerError(ErrorCode.INTERNAL, 'the store failed to release its lease', { cause: error }));
         }

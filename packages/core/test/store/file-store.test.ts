@@ -158,14 +158,16 @@ describe('FileStore', () => {
         expect(readJson(join(dir, 'state.json')).tasks).toEqual({ x: 'b' });
     });
 
-    it('changes nothing when a value in a save is not JSON', () => {
+    it("changes nothing when a state can't be JSON, and says which task it is", () => {
         const dir = freshDir();
         const store = new FileStore({ dir });
         store.claim(as('a'));
         store.saveTasks(as('a'), [{ name: 'x', state: 1 }], []);
         const cyclic: Record<string, unknown> = {};
         cyclic.self = cyclic;
-        expect(() => store.saveTasks(as('a'), [{ name: 'y', state: cyclic }], ['x'])).toThrow(TypeError);
+        expect(() => store.saveTasks(as('a'), [{ name: 'fine', state: 2 }, { name: 'y', state: cyclic }], ['x'])).toThrow(
+            code(ErrorCode.INVALID_ARGUMENT, `the state of task "y" can't be saved as JSON: Converting circular structure`)
+        );
         expect(readJson(join(dir, 'state.json')).tasks).toEqual({ x: 1 });
         expect(readdirSync(dir).filter(name => name.endsWith('.tmp'))).toEqual([]);
     });
@@ -247,7 +249,9 @@ describe('FileStore: files it cannot use', () => {
             mkdirSync(dir);
             writeFileSync(join(dir, 'elsewhere.json'), JSON.stringify(valid));
             symlinkSync(join(dir, 'elsewhere.json'), join(dir, name));
-            expect(() => new FileStore({ dir }).claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, `${name} is a symbolic link`));
+            expect(() => new FileStore({ dir }).claim(as('a'))).toThrow(
+                code(ErrorCode.STORE_INVALID, `${name} is a symbolic link, which the store refuses to follow; delete the link`)
+            );
         }
     });
 

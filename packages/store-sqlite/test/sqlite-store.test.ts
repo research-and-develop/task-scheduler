@@ -95,6 +95,28 @@ describe('SqliteStore', () => {
         expect((await none.listRuns({ limit: 10 })).runs).toEqual([]);
     });
 
+    it('takes any number of tasks in one history query', async () => {
+        const store = open();
+        for (const task of ['a', 'b', 'c']) store.recordRun(run(task, task));
+        const many = Array.from({ length: 40_000 }, (_, i) => `task-${i}`);
+        expect((await store.listRuns({ limit: 10, tasks: many })).runs).toEqual([]);
+        const first = await store.listRuns({ limit: 1, tasks: ['a', ...many, 'c'] });
+        expect(first.runs.map(r => r.id)).toEqual(['c']);
+        const rest = await store.listRuns({ limit: 1, tasks: ['a', ...many, 'c'], cursor: first.next as string });
+        expect([rest.runs.map(r => r.id), rest.next]).toEqual([['a'], undefined]);
+    });
+
+    it("changes nothing when a state can't be JSON, and says which task it is", () => {
+        const store = open();
+        store.claim(as('a'));
+        store.saveTasks(as('a'), [{ name: 'x', state: 1 }], []);
+        expect(() => store.saveTasks(as('a'), [{ name: 'fine', state: 2 }, { name: 'y', state: 10n }], ['x'])).toThrow(
+            code(ErrorCode.INVALID_ARGUMENT, `the state of task "y" can't be saved as JSON: `)
+        );
+        store.release('a');
+        expect(store.claim(as('b')).tasks).toEqual([{ name: 'x', state: 1 }]);
+    });
+
     it('passes a stored state that is not JSON on as text, so only that task is reset', () => {
         const path = freshPath();
         open({ path }).listRuns({ limit: 1 });

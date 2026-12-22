@@ -13,9 +13,13 @@ import { Persistence, type RestoreSummary } from './persistence.ts';
 import { Planner } from './planner.ts';
 import type { TaskRuntime } from './runtime.ts';
 import { abortable, parseSettledOptions, type SettledOptions } from './settled.ts';
+import { STORE_ANSWER_MS } from './settles-within.ts';
 import { missedLine, startLine } from './start-report.ts';
 
 export type { Scheduler, StopOptions } from './api.ts';
+
+/** The longest `stop()` waits for the final save, however long the grace period: by then the lease ran out. */
+const MAX_SAVE_MS = 30_000;
 
 /**
  * Creates a scheduler. Nothing runs until `start()`.
@@ -124,6 +128,7 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
             return stopping;
         }
         const wasIdle = lifecycle.state === 'idle';
+        const stopBy = resolved.clock.now() + graceMs;
         if (!lifecycle.toStopping()) {
             return;
         }
@@ -147,7 +152,9 @@ export function createScheduler(options: SchedulerOptions = {}): Scheduler {
                     await dispatcher.drain();
                 }
             }
-            await persistence?.stop(!wasIdle);
+            // The final save gets the rest of the grace period, within reason.
+            const saveLimitMs = Math.min(Math.max(stopBy - resolved.clock.now(), STORE_ANSWER_MS), MAX_SAVE_MS);
+            await persistence?.stop(!wasIdle, saveLimitMs);
             lifecycle.toStopped();
             dispatcher.waiters.releaseAll();
             events.emit('scheduler:stopped');

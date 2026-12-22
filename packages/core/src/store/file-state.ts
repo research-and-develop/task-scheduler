@@ -1,3 +1,4 @@
+import { encodeState } from './encode-state.ts';
 import { invalidFile, readJson } from './file-io.ts';
 import { writeAtomic } from './file-write.ts';
 
@@ -53,22 +54,27 @@ export function readState(path: string): StateDoc | undefined {
 /**
  * Writes the state through a temp file and a rename, indented so a person can read it, and reset a task by
  * deleting its key under `tasks` while the scheduler is stopped (the one edit that is promised to work). Throws
- * before touching the file if a value can't be turned into JSON.
+ * INVALID_ARGUMENT, before touching the file, if a task's state can't be turned into JSON.
  */
 export function writeState(path: string, temp: string, doc: StateDoc, flush: boolean): void {
-    const text = JSON.stringify(
-        {
-            format: STATE_FORMAT,
-            version: STATE_VERSION,
-            savedAt: doc.savedAt,
-            owner: doc.owner,
-            epoch: doc.epoch,
-            nextSeq: doc.nextSeq,
-            ...doc.unknown,
-            tasks: Object.fromEntries(doc.tasks)
-        },
-        null,
-        2
-    );
+    let text: string;
+    try {
+        text = JSON.stringify(toJson(doc), null, 2);
+    } catch (error) {
+        // Find the task it was, for the message.
+        for (const [name, state] of doc.tasks) encodeState(name, state);
+        throw error;
+    }
     writeAtomic(path, temp, `${text}\n`, { flush });
 }
+
+const toJson = (doc: StateDoc) => ({
+    format: STATE_FORMAT,
+    version: STATE_VERSION,
+    savedAt: doc.savedAt,
+    owner: doc.owner,
+    epoch: doc.epoch,
+    nextSeq: doc.nextSeq,
+    ...doc.unknown,
+    tasks: Object.fromEntries(doc.tasks)
+});

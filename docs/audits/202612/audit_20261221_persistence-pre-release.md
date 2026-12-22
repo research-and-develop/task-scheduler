@@ -1,11 +1,11 @@
 ---
 type: audit
 title: Persistence before the first release
-status: open
+status: resolved
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-22
 scope: packages/core, packages/store-sqlite
-related: [../../plans/202612/plan_20261204_phase-3-persistence.md, ../../core/persistence.md]
+related: [../../plans/202612/plan_20261221_persistence-hardening.md, ../../plans/202612/plan_20261204_phase-3-persistence.md, ../../core/persistence.md]
 ---
 
 # Audit: persistence before the first release
@@ -56,6 +56,7 @@ reproduced or read it and the lead did not re-check it.
 ### 🔴 HIGH
 
 #### H1: Two processes starting together can both claim a `FileStore` and both run tasks (`verified`, re-run)
+- **✅ FIXED 2026-12-22:** claims and releases take turns through `claim.lock`, checked again around the lease write; a nonce per claim, and `renew` re-reads a lease that changed (`89599f9`). Three real processes race in `file-claim-processes.test.ts` (60 rounds, exactly one claim). One narrow window stays, documented in `persistence.md`.
 - **Where:** `packages/core/src/store/file-store.ts:81-100` (`claim`), `store/file-cache.ts:35-39` (`wrote`),
   `file-store.ts:102-107` (`renew`).
 - **Defect:** `claim` reads `lease.json`, decides, then writes it, with nothing atomic in between. Worse, the loser's
@@ -73,6 +74,7 @@ reproduced or read it and the lead did not re-check it.
   one succeeds, the others get `STORE_LOCKED`, and every loser's `saveTasks` and `renew` is refused.
 
 #### H2: On Windows, a file open in another process fails claims, saves and the release, with no retry (`verified`, re-run)
+- **✅ FIXED 2026-12-22:** file operations are retried for about 0.3 s on Windows, and the error says to close the other program (`89599f9`). The tests hold the file with an exclusive open instead of a child process.
 - **Where:** `store/file-io.ts:168` (`renameSync`), `file-io.ts:216` (`unlinkSync`), `scheduler/lease-keeper.ts:71`
   (non-`STORE_LOCKED` claim errors reject `start()` at once), `scheduler/state-saver.ts` (`FINAL_SAVE_TRIES = 3`, back
   to back), `lease-keeper.ts:122-124` (one `release` attempt).
@@ -88,6 +90,7 @@ reproduced or read it and the lead did not re-check it.
   file from a child process for 200 ms and asserts the save succeeds.
 
 #### H3: A sleep or clock step of 10 s or more makes a healthy scheduler stop itself (`verified`)
+- **✅ FIXED 2026-12-22:** a late tick renews first, and only failing, hanging or taken-over renewals fence (`a40fe1b`).
 - **Where:** `scheduler/lease-keeper.ts:152-156` (`#renew`), `FENCE_AFTER_MS` at `:13`.
 - **Defect:** on a late renewal tick, the keeper fences as soon as 20 s passed since the last renewal, before it
   tries to renew. But a holder may renew after expiry as long as nobody took over (both stores, documented), so a
@@ -101,6 +104,7 @@ reproduced or read it and the lead did not re-check it.
   same jump after another scheduler took over fences; the same jump with `renew` failing fences.
 
 #### H4: The stored trigger key is core's internal schedule form, so a core upgrade can reset every task's counts (`verified`)
+- **✅ FIXED 2026-12-22:** the stored key has its own format and version, pinned by golden tests (`2994200`).
 - **Where:** `task/trigger-key.ts:8-14`, compared at `scheduler/restore.ts:35-38`.
 - **Defect:** the `trigger` stored with each task is `JSON.stringify(['schedule', <normalized schedule>])`, for
   example `{"kind":"interval","everyMs":300000}` or a cron with expanded arrays. Field names, key order and the
@@ -114,6 +118,7 @@ reproduced or read it and the lead did not re-check it.
   key version keeps its counts.
 
 #### H5: An older version loses a newer version's fields on its next save, and a new value destroys the whole entry (`verified`)
+- **✅ FIXED 2026-12-22:** unknown fields are written back, and one unreadable field no longer costs the entry (`2994200`).
 - **Where:** `store/stored-task.ts:5-8` (the promise), `:67-80` (`parseState` copies known fields only), `:24-25` and
   `:48-65` (strict lists of outcomes and pause reasons), `scheduler/restore.ts:21-31`.
 - **Defect:** the doc comment says version 1 "only ever gains optional fields, and readers ignore fields they don't
@@ -130,6 +135,7 @@ reproduced or read it and the lead did not re-check it.
 ### 🟠 MEDIUM
 
 #### M1: After a long stall, a due run can start after another scheduler took over (`agent-reported`, reproduced)
+- **✅ FIXED 2026-12-22:** due schedules and retries wait for the renewal of a stale lease (`a40fe1b`).
 - **Where:** `scheduler/lease-keeper.ts:150-160`, `scheduler/dispatcher.ts:63-93` (no lease check before a run).
 - **Scenario:** the holder freezes for 40 s; another scheduler claims at 35 s; on wake the task timer fires before the
   renewal timer, so the run starts at 45 s, and only then is the scheduler fenced. A duplicate run.
@@ -138,6 +144,7 @@ reproduced or read it and the lead did not re-check it.
 - **Acceptance:** the reproduction above as a regression test: no `run:started`, and the scheduler ends fenced.
 
 #### M2: A clock set back stalls renewals, and a waiting scheduler can take a live lease (`agent-reported`, reproduced)
+- **✅ FIXED 2026-12-22:** renewals count elapsed time, so a clock step doesn't hold them up (`a40fe1b`).
 - **Where:** `time/long-timer.ts:38-44` (re-arms for `at - now()`), `scheduler/lease-keeper.ts:144-147`.
 - **Scenario:** the clock goes back 1 hour: the renewal timer waits an hour plus 10 s, so nothing renews. A standby,
   whose clock is also an hour back, sees `renewedAt` more than 30 s in the future, treats it as expired and takes over
@@ -147,6 +154,7 @@ reproduced or read it and the lead did not re-check it.
 - **Acceptance:** a fake-clock test that sets the time back an hour: a renewal happens within 10 s.
 
 #### M3: A scheduler that lost the lease still writes history, and its compaction can erase the new holder's runs (`agent-reported`, reproduced)
+- **✅ FIXED 2026-12-22:** a `FileStore` that claimed records runs only while it holds the lease, and `STORE_LOCKED` fences the scheduler (`89599f9`).
 - **Where:** `store/file-store.ts:68-70` (`recordRun` has no lease check), `store/file-history.ts:103-114, 143-148`.
 - **Scenario:** after a takeover the old holder records a run: `runs.jsonl` holds sequence 1 twice, which breaks
   cursors. With a small `historyLimit`, its compaction rewrites the file from its own stale index and the new holder's
@@ -156,6 +164,7 @@ reproduced or read it and the lead did not re-check it.
 - **Acceptance:** a test: A claims, B takes over, A's `recordRun` throws `STORE_LOCKED` and sequences stay unique.
 
 #### M4: `lease.json` and the lines of `runs.jsonl` carry no version, and compaction drops lines it can't read (`agent-reported`)
+- **✅ FIXED 2026-12-22:** `lease.json` and history lines have versions, and newer lines survive compaction (`2994200`).
 - **Where:** `store/file-lease.ts:21-41`, `store/file-history.ts:16-29, 143-149`.
 - **Scenario:** a later version changes the lease or adds a line type. An older version reports a newer lease as
   "isn't a lease" (looks like corruption), and silently skips newer history lines, then deletes them at compaction.
@@ -164,6 +173,7 @@ reproduced or read it and the lead did not re-check it.
 - **Acceptance:** tests for a newer lease (clear message) and a newer history line (kept through compaction).
 
 #### M5: The SQLite schema has a version but no migration path (`agent-reported`)
+- **✅ FIXED 2026-12-22:** migrations run in one transaction, and missing tables are named (`2994200`).
 - **Where:** `packages/store-sqlite/src/schema.ts:111-142`.
 - **Scenario:** 0.2.0 bumps `SCHEMA_VERSION` to 2: a version-1 database passes the checks, nothing migrates, and the
   store runs version-2 SQL against version-1 tables.
@@ -173,6 +183,7 @@ reproduced or read it and the lead did not re-check it.
   table.
 
 #### M6: Run records have no version and are checked differently in each place they're stored (`agent-reported`)
+- **✅ FIXED 2026-12-22:** one form of stored run (`stored-run.ts`), with capped error texts and one loose check for reading (`2994200`).
 - **Where:** `store/file-history.ts:25-29`, `packages/store-sqlite/src/history.ts:50`, `store/stored-task.ts:48-58`,
   `run/types.ts:34-63`.
 - **Scenario:** history returns any shape unchecked; the same record inside task state is fatal to the entry (H5); one
@@ -183,6 +194,7 @@ reproduced or read it and the lead did not re-check it.
 - **Acceptance:** a corrupt SQLite row and a corrupt history line are skipped, and paging still works.
 
 #### M7: A short write can replace `state.json` with a truncated file (`agent-reported`, by reading)
+- **✅ FIXED 2026-12-22:** whole files are written with `writeFileSync`, which completes short writes (`89599f9`).
 - **Where:** `store/file-io.ts:161` (`writeSync` return value ignored), `:156-175`.
 - **Scenario:** a nearly full disk (or a RAM disk): `writeSync` writes part of the text without an error, the partial
   temp file is renamed over a good `state.json`, and the next start fails with `STORE_INVALID`. A failure before the
@@ -192,6 +204,7 @@ reproduced or read it and the lead did not re-check it.
 - **Acceptance:** an injected short write leaves the old file untouched; a failing fsync leaves no temp file.
 
 #### M8: Stale-temp cleanup can delete another process's temp file and fail a claim after the lease is written (`agent-reported`)
+- **✅ FIXED 2026-12-22:** cleanup runs only inside the claim lock, and its failures are ignored (`89599f9`).
 - **Where:** `store/file-store.ts:88-91`, `store/file-io.ts:25, 207-211`.
 - **Suggested fix:** cleanup is best effort, deletes only temp files older than a few minutes, and runs after the
   claim has fully succeeded.
@@ -202,32 +215,47 @@ reproduced or read it and the lead did not re-check it.
 - **L1 (`agent-reported`):** an empty or corrupt `lease.json` blocks `start()` with advice to "restore it from a
   backup"; the lease is disposable, so say "delete lease.json". The symlink refusal gives the same wrong advice
   (`store/file-lease.ts:23-30`, `store/file-io.ts:42-47, 79`).
+  **✅ FIXED 2026-12-22:** the message says to delete `lease.json` (`2994200`), and for a symlink to delete the link.
 - **L2 (`agent-reported`):** a reader's `FileHistory.list()` reloads only when the file size changes; use the file mark
   (`store/file-history.ts:117`).
+  **✅ FIXED 2026-12-22:** history reloads on the file mark (`89599f9`).
 - **L3 (`agent-reported`, reproduced):** a final save that fails all its tries is silent: the only report says
   "retrying", and nothing retries (`scheduler/state-saver.ts:92-97`).
+  **✅ FIXED 2026-12-22:** a final save that fails every try is reported, with since when changes are lost.
 - **L4 (`agent-reported`):** a custom async store whose `saveTasks` never resolves makes `stop()` hang for good; bound
   the final save (`state-saver.ts:70-97`).
+  **✅ FIXED 2026-12-22:** the final save, the release and a claim being cancelled all have a time limit.
 - **L5 (`agent-reported`, reproduced):** a task added and removed before `start()` has its stored state deleted, while
   the start report says it is kept (`scheduler/persistence.ts:44-70`).
+  **✅ FIXED 2026-12-22:** a task removed before the store is claimed keeps its entry; regression test.
 - **L6 (`agent-reported`):** the fence clock starts when `claim` returns, not at the claim's `now`, so a slow claim
   eats into the safety margin (`lease-keeper.ts:~90`).
+  **✅ FIXED 2026-12-22:** the lease counts from the claim's request (`a40fe1b`).
 - **L7 (`agent-reported`, measured):** in a shared SQLite database, another connection's write blocks each store call
   for about 0.35 s, and a failed `recordRun` loses that record. Document it; consider backing off history writes.
+  **✅ FIXED 2026-12-22:** documented in the store-sqlite README. No backing off: a history record that fails is lost and reported.
 - **L8 (`agent-reported`):** `SqliteStore.saveTasks` with state that can't be serialized throws a raw `TypeError`.
+  **✅ FIXED 2026-12-22:** `INVALID_ARGUMENT` naming the task, in every bundled store.
 - **L9 (`agent-reported`):** `history({ tasks })` with more than about 32,000 names fails with "too many SQL variables".
+  **✅ FIXED 2026-12-22:** more than 500 names go in as one JSON array, which has no limit and still uses the index.
 - **L10 (`agent-reported`, reproduced):** a script that exits without `stop()` leaves the lease (the next run waits 30
   s); a failed save's retry timer doesn't keep Node alive. Docs say "always call `stop()`".
+  **✅ FIXED 2026-12-22:** the docs say to always call `stop()`, also in scripts.
 - **L11 (`agent-reported`):** the shutdown snippet in the docs handles only SIGTERM (Ctrl+C is SIGINT, and Windows never
   sends SIGTERM), a second signal kills the process mid-stop, and it exits 0 when `stop()` rejects.
+  **✅ FIXED 2026-12-22:** the snippet handles SIGINT and SIGTERM, survives a second signal and exits with 1 on failure, in all three places.
 - **L12 (`agent-reported`, unverified):** a directory fsync that a file system doesn't support (`EINVAL`) would fail
   every flushed save; ignore those codes for the directory only (`store/file-io.ts:223`).
+  **✅ FIXED 2026-12-22:** `EINVAL` and `ENOTSUP` are ignored for the directory (`89599f9`).
 - **L13 (`agent-reported`):** stored-format details that docs already promise: editing `state.json` by hand, `DELETE
   FROM task_scheduler_tasks`, the table names. Decide which are contracts. Also: the SQLite column `trigger` is an SQL
   keyword; `lease.json`'s `claimedAt` is never read.
+  **✅ FIXED 2026-12-22:** decided: one documented reset per store, everything else internal (`2994200`). `trigger` and `claimedAt` stay as they are.
 - **L14 (`agent-reported`):** docs gaps: `FileStore` needs a local disk (no NFS/SMB); macOS `fsync` doesn't flush the
   disk cache; Docker's default 10 s stop timeout versus `gracePeriod`; a root-owned volume's `EACCES` could suggest
   `chown`; `createId` must stay unique across restarts.
+  **✅ FIXED 2026-12-22:** documented in `persistence.md`, except the macOS point, which was wrong for `FileStore`: Node's `fsync` does a full
+  flush there (`F_FULLFSYNC`). It holds for SQLite, so it is in the store-sqlite README.
 
 ### ℹ️ INFO
 
@@ -238,6 +266,8 @@ reproduced or read it and the lead did not re-check it.
 - The lease rules exist twice (core and store-sqlite), kept in step by `storeContract` (a decision in the Phase 3 plan).
 
 ## Top 8 to fix first
+
+All fixed by the [persistence hardening plan](../../plans/202612/plan_20261221_persistence-hardening.md).
 
 1. H1: claims serialised in `FileStore`.
 2. H3 + M1 + M2: the lease keeper renews before it fences, before a run starts after a stall, and after a clock step.

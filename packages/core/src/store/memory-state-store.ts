@@ -1,3 +1,4 @@
+import { encodeState } from './encode-state.ts';
 import { lockedError, mayClaim, type Lease } from './lease.ts';
 import { MemoryStore, type MemoryStoreOptions } from './memory-store.ts';
 import type { LeaseRequest, StateStore, StoreClaim, StoredTask } from './store.ts';
@@ -43,7 +44,7 @@ export function createMemoryStateStore(options: MemoryStoreOptions = {}): StateS
         saveTasks(request, put, remove) {
             assertHolder(request);
             // Serialize everything before changing anything, so a value that can't be saved changes nothing.
-            const encoded = put.map(task => [task.name, JSON.stringify(task.state)] as const);
+            const encoded = put.map(task => [task.name, encodeState(task.name, task.state)] as const);
             for (const name of remove) tasks.delete(name);
             for (const [name, json] of encoded) tasks.set(name, json);
             lastSavedAt = request.now;

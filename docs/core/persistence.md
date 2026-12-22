@@ -186,6 +186,9 @@ It keeps these files in `dir`, which is created if it's missing:
   1.5 MB.
 - **The files are internal** and may change between versions. One edit is promised to work: deleting a task's key to
   [reset it](#resetting-state).
+- **`historyLimit` is applied as runs are recorded:** after lowering it, a task's older runs go once it runs again.
+- **Keep the directory on a local disk.** On network file systems (NFS, SMB) the lease check, the atomic rename and the
+  flush aren't reliable.
 - **Permissions:** on Linux and macOS the directory is created for its owner only (`0700`) and the files are `0600`.
   Windows ignores these modes. The store refuses a `state.json` or `lease.json` that is a symbolic link.
 - **Errors:** a file it can't read, or a `state.json` from a newer version, fails `start()` with `STORE_INVALID`,
@@ -258,7 +261,8 @@ volumes:
 ```
 
 - An image that runs as a non-root user needs the directory to be theirs: `RUN mkdir -p /app/data/scheduler && chown
-  node:node /app/data/scheduler` before `USER node`. A bind mount needs the same on the host.
+  node:node /app/data/scheduler` before `USER node`. A bind mount needs the same on the host. `start()` failing with
+  `EACCES` means this. A volume that already exists keeps its owner: `chown` it once, from a container run as root.
 - Add the directory to `.gitignore` and `.dockerignore`, so local state never ends up in a commit or an image.
 - Run one replica per store, and deploy stop-first. A second container waits in `start()` while the first holds the
   store, up to `claimTimeout`.
@@ -278,7 +282,31 @@ start).
   Compose, or `docker run --init`, so signals reach it).
 - **systemd** waits `TimeoutStopSec` (90 s by default).
 
-Exit once `stop()` is done: `process.once('SIGTERM', () => scheduler.stop().finally(() => process.exit(0)))`.
+Handle both signals, and exit once `stop()` is done:
+
+```ts
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+        scheduler.stop().then(
+            () => process.exit(0),
+            error => {
+                console.error(error);
+                process.exit(1);
+            }
+        );
+    });
+}
+```
+
+- `SIGINT` is Ctrl+C, and the only one of the two that Windows sends. Docker, systemd and Kubernetes send `SIGTERM`.
+- `process.on`, not `once`: with `once`, a second Ctrl+C would kill the process in the middle of the final save. `stop()`
+  called again returns the promise of the first call.
+- **Always call `stop()`, also in a script that just ends.** Without it the lease stays, and the next start waits up to
+  30 seconds for it to expire.
+
+**`stop()` always ends, also with a store that fails or hangs.** The final save is tried three times. One that doesn't
+answer gets the rest of the grace period (at least 5 seconds, at most 30). What couldn't be saved is reported as a
+`scheduler:error`, with since when changes are lost.
 
 ### Resetting state
 
@@ -293,6 +321,11 @@ To resume paused tasks at start without touching the files, read the names from 
 await scheduler.start();
 for (const name of (process.env.RESUME_TASKS ?? '').split(',').filter(Boolean)) scheduler.resume(name);
 ```
+
+### Your own run ids
+
+If you pass `createId`, its ids must stay unique across restarts (not a counter that starts at 1 again): run history
+outlives the process, and ids are how you tell its runs apart. The default is a random UUID.
 
 ### Backups and moving
 

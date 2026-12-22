@@ -39,8 +39,19 @@ scheduler.on('run:finished', run => {
 
 await scheduler.start();
 // stop() waits for running tasks (and, with a state store, saves and gives the store back).
-// Then exit: open handles such as DB pools or sockets keep Node running.
-process.once('SIGTERM', () => scheduler.stop().finally(() => process.exit(0)));
+// Then exit: open handles such as DB pools or sockets keep Node running. SIGINT is Ctrl+C, SIGTERM what Docker
+// and systemd send. Signals after the first change nothing: stop() is already on its way.
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+        scheduler.stop().then(
+            () => process.exit(0),
+            error => {
+                console.error(error);
+                process.exit(1);
+            }
+        );
+    });
+}
 ```
 
 ## Schedules

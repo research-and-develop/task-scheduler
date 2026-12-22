@@ -163,6 +163,8 @@ Takes a task out of the scheduler.
 - Its timer, queued runs and pending retry are dropped.
 - A run in progress finishes and is recorded.
 - History stays in the store, and the name can be used again.
+- With a [state store](persistence.md), the task's saved state is deleted. Before `start()` it stays: the scheduler
+  doesn't hold the store yet.
 - `task:removed` is emitted.
 
 **It refuses with `HAS_DEPENDENTS`** while another task runs `after` it. Remove the dependents first.

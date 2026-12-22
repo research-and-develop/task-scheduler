@@ -3,6 +3,7 @@ import type { StateStore } from '../store/store.ts';
 import type { PersistHooks, SchedulerContext } from './context.ts';
 import { LeaseKeeper } from './lease-keeper.ts';
 import { restoreTask } from './restore.ts';
+import { settlesWithin, STORE_ANSWER_MS } from './settles-within.ts';
 import { ago } from './start-report.ts';
 import type { TaskRuntime } from './runtime.ts';
 import { StateSaver } from './state-saver.ts';
@@ -47,6 +48,8 @@ export class Persistence {
             lost: cause => queueMicrotask(() => this.#fence(cause)),
             whenFresh: body => this.#lease.whenFresh(body),
             removed: name => {
+                // Before the store is claimed, a removed task was never this scheduler's to forget: its entry stays.
+                if (!this.#saver.active) return;
                 this.#entries.delete(name);
                 this.#saver.removed(name);
                 this.#saver.touch();
@@ -110,13 +113,14 @@ export class Persistence {
     /**
      * The end of `stop()`. After a run (`save`), waits for history writes, saves one last time and gives
      * the lease back. Stopped while starting, it stops claiming, or gives back a lease without saving.
-     * Does nothing after fencing.
+     * Does nothing after fencing. A store that doesn't answer is waited for only so long: `saveLimitMs` for the
+     * save, STORE_ANSWER_MS for the rest. A claim that still arrives later is given back.
      */
-    async stop(save: boolean): Promise<void> {
+    async stop(save: boolean, saveLimitMs = STORE_ANSWER_MS): Promise<void> {
         if (this.#done) return;
         this.#lease.cancelClaim();
-        await this.#claiming;
-        if (save && this.#lease.held) await this.#saver.finalSave();
+        if (this.#claiming !== undefined) await settlesWithin(this.#ctx.options.clock, STORE_ANSWER_MS, this.#claiming);
+        if (save && this.#lease.held) await this.#saver.finalSave(saveLimitMs);
         if (this.#done) return;
         this.#done = true;
         this.#saver.deactivate();

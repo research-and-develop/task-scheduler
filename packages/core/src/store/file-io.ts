@@ -67,7 +67,7 @@ export function readFile(path: string): FileContents | undefined {
     return attempt('read', path, () => {
         const open = () => {
             if (lstatSync(path).isSymbolicLink()) {
-                throw invalidFile(path, 'is a symbolic link, which the store refuses to follow');
+                throw invalidFile(path, 'is a symbolic link, which the store refuses to follow', 'delete the link (with the scheduler stopped)');
             }
             return openSync(path, 'r');
         };

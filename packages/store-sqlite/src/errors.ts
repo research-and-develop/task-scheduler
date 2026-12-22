@@ -27,6 +27,14 @@ export function invalidDatabase(path: string, problem: string, fix?: string): Ta
     );
 }
 
+/** A task's state that JSON can't hold (a cycle, a BigInt): INVALID_ARGUMENT, naming the task. */
+export function unsavableState(task: string, error: unknown): TaskSchedulerError {
+    return new TaskSchedulerError(ErrorCode.INVALID_ARGUMENT, `the state of task "${task}" can't be saved as JSON: ${messageOf(error)}`, {
+        task,
+        cause: error
+    });
+}
+
 /**
  * A `node:sqlite` failure as the scheduler's error: STORE_INVALID for a file that isn't a database or is
  * corrupt, INTERNAL (with the cause) for everything else, including a database another connection is writing:

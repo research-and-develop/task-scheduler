@@ -11,6 +11,9 @@ import { TABLES } from './migrations.ts';
 /** `s:<seq>`: the runs recorded before row seq. */
 const CURSOR = /^s:(\d{1,15})$/;
 
+/** SQLite caps the parameters of a statement (32,766). A longer list of tasks goes in as one JSON array. */
+const MAX_TASK_PARAMS = 500;
+
 /** Inserts the run and deletes the task's rows beyond the newest `limit`. Runs inside the caller's transaction. */
 export function insertRun(db: DatabaseSync, run: RunRecord, limit: number): void {
     const started = Date.parse(run.startedAt);
@@ -51,7 +54,10 @@ export function selectRuns(db: DatabaseSync, query: StoreQuery): StorePage {
         where.push(clause);
         params.push(...values);
     };
-    if (query.tasks !== undefined) add(`task IN (${query.tasks.map(() => '?').join(', ')})`, ...query.tasks);
+    if (query.tasks !== undefined) {
+        if (query.tasks.length <= MAX_TASK_PARAMS) add(`task IN (${query.tasks.map(() => '?').join(', ')})`, ...query.tasks);
+        else add('task IN (SELECT value FROM json_each(?))', JSON.stringify(query.tasks));
+    }
     if (query.outcome !== undefined) add('outcome = ?', query.outcome);
     if (query.trigger !== undefined) add('trigger = ?', query.trigger);
     if (query.since !== undefined) add('started_ms >= ?', query.since);

@@ -10,7 +10,7 @@ import type {
     StorePage,
     StoreQuery
 } from '@research-and-develop/task-scheduler';
-import { toStoreError } from './errors.ts';
+import { toStoreError, unsavableState } from './errors.ts';
 import { insertRun, selectRuns } from './history.ts';
 import { lockedError, mayClaim, type Lease } from './lease.ts';
 import { TABLES } from './migrations.ts';
@@ -125,7 +125,7 @@ export class SqliteStore implements Store {
     /** Deletes `remove`, then writes `put` (so a name in both is kept), in one transaction that checks the lease. */
     saveTasks(request: LeaseRequest, put: readonly StoredTask[], remove: readonly string[]): void {
         // Serialize everything first, so a value that can't be saved changes nothing.
-        const encoded = put.map(task => [task.name, JSON.stringify(task.state)] as const);
+        const encoded = put.map(task => [task.name, encodeState(task)] as const);
         this.#transaction('save tasks to', db => {
             this.#held(db, request);
             const deleteTask = db.prepare(`DELETE FROM ${TABLES.tasks} WHERE name = ?`);
@@ -200,6 +200,15 @@ const leaseRow = (db: DatabaseSync) =>
 function toLease(row: LeaseRow | undefined): Lease | undefined {
     if (row?.owner == null) return undefined;
     return { owner: row.owner, renewedAt: row.renewed_ms ?? 0, ...(row.expires_ms === null ? {} : { expiresAfterMs: row.expires_ms }) };
+}
+
+/** A task's state as JSON text; INVALID_ARGUMENT, naming the task, for one JSON can't hold. */
+function encodeState({ name, state }: StoredTask): string | undefined {
+    try {
+        return JSON.stringify(state) as string | undefined;
+    } catch (error) {
+        throw unsavableState(name, error);
+    }
 }
 
 /** A stored state as JSON; text that isn't JSON goes to the scheduler as is, which resets only that task. */

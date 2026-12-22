@@ -7,12 +7,14 @@ import { currentKeys } from '../task/trigger-key/index.ts';
 import type { NormalizedTask } from '../task/types.ts';
 import type { Timer } from '../time/clock.ts';
 import type { SchedulerContext } from './context.ts';
+import { noAnswer, settlesWithin, STORE_ANSWER_MS } from './settles-within.ts';
 
 /** The first retry of a failed save waits this long, doubling up to SAVE_RETRY_MAX_MS. */
 export const SAVE_RETRY_MS = 1_000;
 export const SAVE_RETRY_MAX_MS = 30_000;
-/** Tries of the final save at `stop()`, back to back. */
+/** Tries of the final save at `stop()`, and the pause between them. */
 export const FINAL_SAVE_TRIES = 3;
+export const FINAL_SAVE_PAUSE_MS = 100;
 
 /**
  * Saves task state to a state store, moments after it changes. A `touch()` schedules one flush; a flush
@@ -42,6 +44,10 @@ export class StateSaver {
     #retryTimer: Timer | undefined;
     #retryMs = SAVE_RETRY_MS;
     #lastError: string | undefined;
+    /** What the last failed save failed with. */
+    #failure: unknown;
+    /** Until when the store is known to hold everything, epoch ms. */
+    #savedAt = 0;
 
     constructor(ctx: SchedulerContext, store: StateStore, request: () => LeaseRequest, onLocked: (error: unknown) => void) {
         this.#ctx = ctx;
@@ -50,9 +56,14 @@ export class StateSaver {
         this.#onLocked = onLocked;
     }
 
+    get active(): boolean {
+        return this.#active;
+    }
+
     /** Saving starts once the lease is held. */
     activate(): void {
         this.#active = true;
+        this.#savedAt = this.#ctx.options.clock.now();
     }
 
     /** No more saves: after release, fencing or a crash. Cancels a waiting retry. */
@@ -125,12 +136,35 @@ export class StateSaver {
         return this.#inFlight;
     }
 
-    /** `stop()`: waits for history writes, then saves, trying up to FINAL_SAVE_TRIES times. */
-    async finalSave(): Promise<void> {
-        await Promise.allSettled([...this.#writes]);
-        for (let tries = 0; tries < FINAL_SAVE_TRIES && this.#active; tries++) {
-            if (await this.flush()) return;
+    /**
+     * `stop()`: waits for history writes, then saves, trying up to FINAL_SAVE_TRIES times. Each of the two steps takes
+     * at most `limitMs`, so a store that hangs can't hang `stop()`. What couldn't be written is reported.
+     */
+    async finalSave(limitMs: number): Promise<void> {
+        const { clock } = this.#ctx.options;
+        const until = clock.now() + limitMs;
+        const report = (message: string, cause: unknown) =>
+            this.#ctx.reportError(new TaskSchedulerError(ErrorCode.INTERNAL, message, { cause }));
+        if (this.#writes.size > 0 && !(await settlesWithin(clock, limitMs, Promise.allSettled([...this.#writes])))) {
+            report('the last runs may be missing from the history', noAnswer(limitMs));
         }
+        const left = Math.min(limitMs, Math.max(until - clock.now(), STORE_ANSWER_MS));
+        const saving = this.#saveBeforeStop();
+        const answered = await settlesWithin(clock, left, saving);
+        // Not active any more: the lease was lost meanwhile, which is reported already.
+        if (!this.#active || (answered && (await saving))) return;
+        const since = new Date(this.#savedAt).toISOString();
+        report(`the final save failed; changes since ${since} are lost`, answered ? this.#failure : noAnswer(left));
+    }
+
+    async #saveBeforeStop(): Promise<boolean> {
+        const { clock } = this.#ctx.options;
+        for (let tries = 1; this.#active; tries++) {
+            if (await this.flush()) return true;
+            if (tries === FINAL_SAVE_TRIES) return false;
+            await new Promise<void>(resolve => void clock.setTimer(clock.now() + FINAL_SAVE_PAUSE_MS, resolve, { elapsed: true }));
+        }
+        return false;
     }
 
     async #save(): Promise<boolean> {
@@ -149,16 +183,19 @@ export class StateSaver {
         const remove = [...this.#removed].filter(name => this.#ctx.registry.get(name) === undefined);
         if (put.length === 0 && remove.length === 0) {
             this.#removed.clear();
+            this.#savedAt = this.#ctx.options.clock.now();
             return true;
         }
+        const request = this.#request();
         try {
-            await this.#store.saveTasks(this.#request(), put, remove);
+            await this.#store.saveTasks(request, put, remove);
         } catch (error) {
             this.#failed(error);
             return false;
         }
         for (const [name, text] of texts) this.#saved.set(name, text);
         for (const name of remove) this.#removed.delete(name);
+        this.#savedAt = request.now;
         this.#succeeded();
         return true;
     }
@@ -179,6 +216,7 @@ export class StateSaver {
             this.#onLocked(error);
             return;
         }
+        this.#failure = error;
         const key = error instanceof Error ? error.message : String(error);
         if (key !== this.#lastError) {
             this.#lastError = key;

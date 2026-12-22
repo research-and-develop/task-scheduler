@@ -483,11 +483,11 @@ Steps 3, 4, 7, 8, 9 and 10 all touch the `FileStore` files. Do them in order.
 - [x] 11. Lease keeper: fence clock from the last success, one attempt in flight with a deadline, the three fence causes, one retry; tests with `jump` (a sleep with a healthy store keeps running, after a takeover fences, a hung store fences before 30 s, a renewal started at 19.99 s that hangs) (B1, L6).
 - [x] 12. `whenFresh` gate wrapping the schedule and retry timer callbacks, the re-checks, the queue cleared at `stop()`; tests: the audit's stall reproduction, `pause()`/`update()`/`remove()`/`stop()` while a due is queued, a retry abandoned while queued, a dropped due seen as missed by the next holder (B2).
 - [x] 13. `elapsed` renewal timer; a `setTime` back by an hour renews within 10 s (B3).
-- [ ] 14. Final save: report and bound, `elapsed` pauses between tries (C2, B5).
-- [ ] 15. Remove before start keeps the entry (C3).
-- [ ] 16. `SqliteStore` and `FileStore` serialization errors; large task filters (C4).
-- [ ] 17. Docs (D), AGENTS.md and the code map.
-- [ ] 18. CHANGELOGs (core 0.2.0, store-sqlite 0.1.0) edited in place; audit findings marked fixed, audit `resolved`.
+- [x] 14. Final save: report and bound, `elapsed` pauses between tries (C2, B5).
+- [x] 15. Remove before start keeps the entry (C3).
+- [x] 16. `SqliteStore` and `FileStore` serialization errors; large task filters (C4).
+- [x] 17. Docs (D), AGENTS.md and the code map.
+- [x] 18. CHANGELOGs (core 0.2.0, store-sqlite 0.1.0) edited in place; audit findings marked fixed, audit `resolved`.
 - [ ] 19. `npm run check`, `npm run examples` and `npm run smoke` green on Windows locally and on CI (Linux and Windows).
 
 **Test notes:**
@@ -658,3 +658,15 @@ reviewing design choices 5–10.
   - **The next tick is counted from the start of each renewal,** also one the gate started, so elapsed time counted in
     ticks stays right.
   - **The first renewal is counted from the claim's request** (L6): a claim that took 8 s is renewed 2 s later.
+- **2026-12-22, M4 (steps 14-18):**
+  - **Time limits for more than the final save:** a history write, a `release` or a cancelled `claim` that hangs would hold
+    up `stop()` just the same (`scheduler/settles-within.ts`). History writes and the save each have their own limit, so
+    a hanging history write doesn't cost the save. The save's limit is at most 30 s, even with a longer grace period.
+  - **A long task filter goes to SQLite as one JSON array** (`json_each`), not filtered in JS: it still uses the
+    `(task, seq)` index and has no limit.
+  - **The shutdown snippet needs no flag for a second signal:** `stop()` returns the first call's promise, so
+    `process.on` instead of `once` is enough.
+  - **macOS `fsync` was a wrong finding for `FileStore`** (L14): Node already asks for a full flush. SQLite doesn't by
+    default, so that is documented for `SqliteStore`.
+  - **Step 19 waits for CI:** the check, the examples and the smoke test pass on Windows, and the test suite in a Linux
+    container.

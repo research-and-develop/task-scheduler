@@ -7,6 +7,7 @@ import { ErrorCode, ScheduleError } from '../../src/errors.ts';
 import { silentLogger } from '../../src/log/logger.ts';
 import { createScheduler } from '../../src/scheduler/create-scheduler.ts';
 import { local, wall } from '../helpers/local.ts';
+import { makePersistent, mirroredStore } from '../helpers/persistence.ts';
 import { makeScheduler } from '../helpers/scheduler.ts';
 
 describe('regressions from the previous scheduler', () => {
@@ -136,5 +137,31 @@ describe('regressions from the previous scheduler', () => {
         expect(first.logs.some(e => e.message === 'from first')).toBe(true);
         expect(second.logs.some(e => e.message === 'from first')).toBe(false);
         expect(second.scheduler.get('same-name')?.runCount).toBe(0);
+    });
+});
+
+describe('regressions: persistence', () => {
+    it('a task removed before start() keeps its stored state, as the start report says', async () => {
+        const { store, saved } = mirroredStore();
+        const hourly = { schedule: { every: '1h' }, action: () => 1 } as const;
+        const first = makePersistent({ store });
+        await first.scheduler.add({ name: 'x', ...hourly }).add({ name: 'y', ...hourly }).start();
+        await first.scheduler.trigger('y');
+        await first.scheduler.stop();
+
+        const second = makePersistent({ store, clock: first.clock });
+        second.scheduler.add({ name: 'x', ...hourly }).add({ name: 'y', ...hourly }).remove('y');
+        await second.scheduler.start();
+        expect(second.messages('info')).toContain("kept stored state of tasks that aren't added: y");
+        await second.scheduler.trigger('x');
+        await second.scheduler.stop();
+        expect(saved.get('y')).toMatchObject({ runCount: 1 });
+
+        const third = makePersistent({ store, clock: first.clock });
+        await third.scheduler.add({ name: 'x', ...hourly }).add({ name: 'y', ...hourly }).start();
+        expect(third.scheduler.get('y')?.runCount).toBe(1);
+        third.scheduler.remove('y'); // while running, it goes
+        await third.scheduler.stop();
+        expect(saved.has('y')).toBe(false);
     });
 });

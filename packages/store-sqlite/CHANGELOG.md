@@ -15,5 +15,6 @@ newer), with no dependencies.
 - Saves are flushed to disk (`synchronous = FULL`); lease renewals and history records aren't. `flush: false` skips
   flushing for every write, for tests. `':memory:'` keeps everything in memory.
 - A file that isn't a SQLite database, a newer schema, a database with some of the store's tables missing, or one with
-  other tables (without `shared: true`) is `STORE_INVALID`. A damaged history row is skipped.
+  other tables (without `shared: true`) is `STORE_INVALID`. A damaged history row is skipped. A task state that JSON
+  can't hold is `INVALID_ARGUMENT`, naming the task.
 - Later versions change the schema in place, in one transaction, when they first open the database.

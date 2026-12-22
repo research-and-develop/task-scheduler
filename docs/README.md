@@ -88,4 +88,4 @@ OpenCode read. Claude Code reads only `.claude/skills/`, and symlinks are unreli
 
 | Date | Audit | Status |
 |---|---|---|
-| 2026-12-21 | [Persistence before the first release](audits/202612/audit_20261221_persistence-pre-release.md) | open |
+| 2026-12-21 | [Persistence before the first release](audits/202612/audit_20261221_persistence-pre-release.md) | resolved |

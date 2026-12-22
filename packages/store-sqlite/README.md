@@ -18,13 +18,24 @@ const scheduler = createScheduler({ store });
 scheduler.add({ name: 'report', schedule: { hours: 7 }, catchUp: 'once', action: sendReport });
 await scheduler.start();
 
-process.once('SIGTERM', () =>
-    scheduler.stop().finally(() => {
-        store.close(); // the scheduler never closes a store
-        process.exit(0);
-    })
-);
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+        scheduler
+            .stop()
+            .finally(() => store.close()) // the scheduler never closes a store
+            .then(
+                () => process.exit(0),
+                error => {
+                    console.error(error);
+                    process.exit(1);
+                }
+            );
+    });
+}
 ```
+
+Always call `stop()` before the process ends, in scripts too: without it, the next start waits up to 30 s for the lease
+to expire.
 
 With a state store, pauses, run counts and `times`, failure streaks, last runs and `every` countdowns survive a
 restart, and runs missed while the service was down are made up (`catchUp: 'once'`) or reported. How all of that
@@ -35,7 +46,7 @@ works is in
 
 ```ts
 new SqliteStore({
-    path: './data/scheduler.db', // created with its directory if missing; ':memory:' for tests
+    path: './data/scheduler.db', // created with its directory if missing; ':memory:' (gone at close()) for tests
     historyLimit: 1000,          // finished runs kept per task (default 1000)
     flush: true,                 // flush every save to disk (default); false for tests and data you can lose
     shared: false                // true to keep the scheduler's tables in a database that has others (below)
@@ -63,8 +74,8 @@ your application set it:
   your application blocks the scheduler's reads and the other way round, and every commit of the store is flushed
   (`flush: false` then has no effect), because outside WAL an unflushed commit can corrupt the file in a power cut.
 - **Keep your write transactions short.** The store waits up to 250 ms for one to finish, then fails that call; a
-  failed renewal or save is reported through `scheduler:error` and tried again. Remember the wait blocks the event
-  loop when your application shares the process.
+  failed renewal or save is reported through `scheduler:error` and tried again, but a failed history record is lost.
+  The wait blocks the event loop, for up to about 0.35 s per call.
 - **Back up and reset the file as your application's.** Resetting the scheduler means deleting its rows, not the
   file.
 - **A new version of this package may change its own tables** (add a column or a table) when it first opens the
@@ -89,7 +100,8 @@ production:
 - **A reader that stays open for long** (a shell left open) holds back checkpoints, so the `-wal` file grows until it
   closes. It is capped at 64 MB once checkpoints can run again.
 - **Saves are flushed to disk** (`synchronous = FULL`), so a save survives a power cut. Lease renewals and history
-  records aren't, which in WAL mode can lose the last few of them in a power cut but never corrupts the file.
+  records aren't, which in WAL mode can lose the last few of them in a power cut but never corrupts the file. On macOS,
+  SQLite's flush leaves data in the disk's own cache, so there a power cut can lose the last saves too.
 - **Errors:** a file that isn't a SQLite database, one written by a newer version of this package, one with some of
   the store's tables missing, or a database that holds other tables (without `shared: true`) makes `start()` reject
   with `STORE_INVALID`. Anything else, including a database another connection is writing, is `INTERNAL`, reported
