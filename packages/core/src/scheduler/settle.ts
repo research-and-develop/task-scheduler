@@ -1,6 +1,7 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { FinishedRun } from '../run/run-task.ts';
 import type { RunRecord } from '../run/types.ts';
+import { toStoredRun } from '../store/stored-run.ts';
 import { retryDelayMs } from '../task/retry.ts';
 import type { SchedulerContext } from './context.ts';
 import type { PendingRetry, PendingRun, RetryRun, TaskRuntime } from './runtime.ts';
@@ -93,7 +94,7 @@ function recordRun(ctx: SchedulerContext, record: RunRecord): void {
             record.task
         );
     try {
-        const pending = ctx.options.store.recordRun(record);
+        const pending = ctx.options.store.recordRun(toStoredRun(record));
         if (pending instanceof Promise) {
             ctx.persist.track(pending);
             pending.catch(report);

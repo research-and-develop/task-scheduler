@@ -1,98 +1,60 @@
-import type { RunRecord } from '../run/types.ts';
-import type { PauseReason, TaskState } from '../task/task-state.ts';
+import type { TaskState } from '../task/task-state.ts';
+import type { StoredKeys } from '../task/trigger-key/index.ts';
+import { toStoredRun } from './stored-run.ts';
 
 /**
- * The stored form of one task's state: `{ v: 1, trigger, bounds, ...TaskState }`. `trigger` and `bounds`
- * are the keys from `task/trigger-key.ts`, so a restart can tell whether the code changed the task's
- * trigger. Version 1 only ever gains optional fields, and readers ignore fields they don't know.
+ * The stored form of one task's state: `{ v, keyVersion, trigger, bounds, ...TaskState }`. `trigger` and
+ * `bounds` are the keys from `task/trigger-key/`, so a restart can tell whether the code changed the task's
+ * trigger. Internal: only deleting a whole entry is promised to users.
+ *
+ * What a later version may change, so that data survives upgrades, downgrades and rolling deploys:
+ * - without a new `v`: add an optional field, a run outcome or a pause reason. This version keeps what it
+ *   doesn't know (see `KeptFields`) and writes it back.
+ * - with a new `v`: anything else, such as a field whose meaning or type changes, or a new required field. An
+ *   older version then leaves the entry alone, and the task starts fresh there.
+ * - the format of the keys has its own `keyVersion`.
  */
 export const STORED_STATE_VERSION = 1;
 
-/** What a stored entry turned out to be. */
-export type ParsedStoredTask =
-    | { readonly kind: 'state'; readonly trigger: string; readonly bounds: string; readonly state: TaskState }
-    /** Written by a newer version of the scheduler: left untouched. */
-    | { readonly kind: 'newer'; readonly version: number }
-    | { readonly kind: 'invalid'; readonly reason: string };
+/** The run records in an entry. */
+export const RECORD_FIELDS = ['lastRun', 'lastSuccess', 'lastFailure'] as const;
+export type RecordField = (typeof RECORD_FIELDS)[number];
 
-/** The JSON-safe value to store for a task. */
-export function toStoredState(state: TaskState, trigger: string, bounds: string): Record<string, unknown> {
-    return { v: STORED_STATE_VERSION, trigger, bounds, ...state };
+/** What an entry holds that this version can't use, to be written back with the next save. */
+export interface KeptFields {
+    /** Fields this version doesn't know. Dropped once the trigger changes: they may describe the old schedule. */
+    readonly unknown: Readonly<Record<string, unknown>>;
+    /** The stored `paused` and what it was read as: written back while the task is still paused as read. */
+    readonly paused?: { readonly raw: unknown; readonly readAs: NonNullable<TaskState['paused']> };
+    /** Run records that couldn't be read: written back until a new run replaces them. */
+    readonly records: Readonly<Partial<Record<RecordField, unknown>>>;
 }
 
-const PAUSE_REASONS: readonly PauseReason[] = ['user', 'failures'];
-const OUTCOMES = ['success', 'failure', 'timeout', 'cancelled'];
-const COUNTS = ['runCount', 'occurrences', 'consecutiveFailures'] as const;
-const INSTANTS = ['lastScheduledFor', 'coveredUntil', 'openSince', 'catchUpTried'] as const;
-const RECORDS = ['lastRun', 'lastSuccess', 'lastFailure'] as const;
+export const NOTHING_KEPT: KeptFields = { unknown: {}, records: {} };
 
-class Invalid extends Error {}
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function fail(reason: string): never {
-    throw new Invalid(reason);
-}
-
-function instant(value: unknown, key: string): number {
-    if (typeof value !== 'number' || !Number.isFinite(value)) fail(`"${key}" must be a time in epoch ms, got ${JSON.stringify(value)}`);
-    return value;
-}
-
-function count(value: unknown, key: string): number {
-    if (!Number.isSafeInteger(value) || (value as number) < 0) fail(`"${key}" must be a whole number of at least 0, got ${JSON.stringify(value)}`);
-    return value as number;
-}
-
-function record(value: unknown, key: string): RunRecord {
-    const ok =
-        isObject(value) &&
-        typeof value.id === 'string' &&
-        typeof value.task === 'string' &&
-        typeof value.startedAt === 'string' &&
-        typeof value.attempt === 'number' &&
-        (value.outcome === undefined || OUTCOMES.includes(value.outcome as string));
-    if (!ok) fail(`"${key}" isn't a run record`);
-    return value as unknown as RunRecord;
-}
-
-function pause(value: unknown): NonNullable<TaskState['paused']> {
-    if (!isObject(value) || !PAUSE_REASONS.includes(value.reason as PauseReason)) {
-        fail(`"paused" must be { reason: "user" | "failures", at }, got ${JSON.stringify(value)}`);
-    }
-    return { reason: value.reason as PauseReason, at: instant(value.at, 'paused.at') };
-}
-
-function parseState(value: Record<string, unknown>): TaskState {
-    const state: TaskState = {
-        runCount: count(value.runCount, 'runCount'),
-        occurrences: count(value.occurrences, 'occurrences'),
-        consecutiveFailures: count(value.consecutiveFailures, 'consecutiveFailures')
+/**
+ * The JSON-safe value to store for a task. The fields always come in the same order, so equal states give equal
+ * JSON, and `undefined` ones are left out by it.
+ */
+export function toStoredState(state: TaskState, keys: StoredKeys, kept: KeptFields = NOTHING_KEPT): Record<string, unknown> {
+    const record = (field: RecordField) => {
+        const run = state[field];
+        return run === undefined ? kept.records[field] : toStoredRun(run);
     };
-    if (value.paused !== undefined) state.paused = pause(value.paused);
-    for (const key of INSTANTS) {
-        if (value[key] !== undefined) state[key] = instant(value[key], key);
-    }
-    for (const key of RECORDS) {
-        if (value[key] !== undefined) state[key] = record(value[key], key);
-    }
-    return state;
-}
-
-/** Reads a stored entry back (rule 3: the one place stored state is checked). Never throws. */
-export function parseStoredTask(value: unknown): ParsedStoredTask {
-    if (!isObject(value)) return { kind: 'invalid', reason: `expected an object, got ${JSON.stringify(value)}` };
-    const { v } = value;
-    if (typeof v === 'number' && Number.isInteger(v) && v > STORED_STATE_VERSION) return { kind: 'newer', version: v };
-    if (v !== STORED_STATE_VERSION) return { kind: 'invalid', reason: `unknown version ${JSON.stringify(v)}` };
-    if (typeof value.trigger !== 'string' || typeof value.bounds !== 'string') {
-        return { kind: 'invalid', reason: '"trigger" and "bounds" must be strings' };
-    }
-    try {
-        return { kind: 'state', trigger: value.trigger, bounds: value.bounds, state: parseState(value) };
-    } catch (error) {
-        if (error instanceof Invalid) return { kind: 'invalid', reason: error.message };
-        throw error;
-    }
+    const { paused } = state;
+    const asRead = paused !== undefined && paused.reason === kept.paused?.readAs.reason && paused.at === kept.paused.readAs.at;
+    const fields = {
+        paused: asRead ? kept.paused?.raw : paused,
+        runCount: state.runCount,
+        occurrences: state.occurrences,
+        consecutiveFailures: state.consecutiveFailures,
+        lastScheduledFor: state.lastScheduledFor,
+        coveredUntil: state.coveredUntil,
+        openSince: state.openSince,
+        catchUpTried: state.catchUpTried,
+        lastRun: record('lastRun'),
+        lastSuccess: record('lastSuccess'),
+        lastFailure: record('lastFailure')
+    } satisfies Record<keyof TaskState, unknown>;
+    return { v: STORED_STATE_VERSION, keyVersion: keys.version, trigger: keys.trigger, bounds: keys.bounds, ...fields, ...kept.unknown };
 }

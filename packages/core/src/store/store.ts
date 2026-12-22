@@ -20,7 +20,10 @@ export interface LeaseRequest {
     readonly owner: string;
     /** The scheduler's clock, epoch ms. */
     readonly now: number;
-    /** A lease not renewed for this long is free to take. */
+    /**
+     * A lease not renewed for this long is free to take. Stores keep the holder's value with the lease, and use
+     * the longer of the two.
+     */
     readonly expiresAfterMs: number;
 }
 
@@ -44,9 +47,9 @@ export interface StoreClaim {
  * store that keeps history only.
  *
  * A **state store** also has `claim`, `renew`, `saveTasks` and `release`: all four or none. One scheduler at a
- * time holds a store's lease. A lease is live while `now - renewedAt < expiresAfterMs`; one renewed further in
- * the future than `expiresAfterMs` (a clock set back) counts as expired. Test a store with `storeContract`
- * from `/testing`.
+ * time holds a store's lease. A lease is live while `now - renewedAt < expiresAfterMs`, with the longer of the
+ * holder's `expiresAfterMs` and the request's; one renewed further in the future than that (a clock set back)
+ * counts as expired. Test a store with `storeContract` from `/testing`.
  */
 export interface Store {
     /** Called once per finished run. Each record gets an increasing sequence number in the order recorded. */

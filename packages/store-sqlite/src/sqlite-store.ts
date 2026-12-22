@@ -13,7 +13,8 @@ import type {
 import { toStoreError } from './errors.ts';
 import { insertRun, selectRuns } from './history.ts';
 import { lockedError, mayClaim, type Lease } from './lease.ts';
-import { openDatabase, rollback, TABLES, type OpenedDatabase } from './schema.ts';
+import { TABLES } from './migrations.ts';
+import { openDatabase, rollback, type OpenedDatabase } from './schema.ts';
 
 export interface SqliteStoreOptions {
     /** The database file, created with its directory if missing. `':memory:'` keeps everything in memory. */
@@ -37,6 +38,7 @@ export interface SqliteStoreOptions {
 interface LeaseRow {
     owner: string | null;
     renewed_ms: number | null;
+    expires_ms: number | null;
     saved_ms: number | null;
 }
 
@@ -93,10 +95,10 @@ export class SqliteStore implements Store {
             const lease = toLease(row);
             if (!mayClaim(lease, request)) throw lockedError(lease, request, this.#path);
             db.prepare(
-                `INSERT INTO ${TABLES.lease} (id, owner, host, pid, renewed_ms) VALUES (1, ?, ?, ?, ?)
+                `INSERT INTO ${TABLES.lease} (id, owner, host, pid, renewed_ms, expires_ms) VALUES (1, ?, ?, ?, ?, ?)
                  ON CONFLICT (id) DO UPDATE SET owner = excluded.owner, host = excluded.host, pid = excluded.pid,
-                 renewed_ms = excluded.renewed_ms`
-            ).run(request.owner, hostname(), process.pid, request.now);
+                 renewed_ms = excluded.renewed_ms, expires_ms = excluded.expires_ms`
+            ).run(request.owner, hostname(), process.pid, request.now, request.expiresAfterMs);
             const rows = db.prepare(`SELECT name, state FROM ${TABLES.tasks} ORDER BY name`).all() as { name: string; state: string }[];
             // `release` clears the owner, so one that's still there belonged to a holder that crashed or was killed.
             const tookOver = lease !== undefined && lease.owner !== request.owner;
@@ -104,7 +106,7 @@ export class SqliteStore implements Store {
                 tasks: rows.map((row): StoredTask => ({ name: row.name, state: parseState(row.state) })),
                 location: this.#path,
                 ...(row?.saved_ms == null ? {} : { lastSavedAt: row.saved_ms }),
-                ...(tookOver ? { tookOverFrom: lease } : {})
+                ...(tookOver ? { tookOverFrom: { owner: lease.owner, renewedAt: lease.renewedAt } } : {})
             };
         });
     }
@@ -114,7 +116,7 @@ export class SqliteStore implements Store {
             'renew the lease in',
             db => {
                 this.#held(db, request);
-                db.prepare(`UPDATE ${TABLES.lease} SET renewed_ms = ? WHERE id = 1`).run(request.now);
+                db.prepare(`UPDATE ${TABLES.lease} SET renewed_ms = ?, expires_ms = ? WHERE id = 1`).run(request.now, request.expiresAfterMs);
             },
             { flush: false }
         );
@@ -193,11 +195,11 @@ export class SqliteStore implements Store {
 }
 
 const leaseRow = (db: DatabaseSync) =>
-    db.prepare(`SELECT owner, renewed_ms, saved_ms FROM ${TABLES.lease} WHERE id = 1`).get() as LeaseRow | undefined;
+    db.prepare(`SELECT owner, renewed_ms, expires_ms, saved_ms FROM ${TABLES.lease} WHERE id = 1`).get() as LeaseRow | undefined;
 
 function toLease(row: LeaseRow | undefined): Lease | undefined {
     if (row?.owner == null) return undefined;
-    return { owner: row.owner, renewedAt: row.renewed_ms ?? 0 };
+    return { owner: row.owner, renewedAt: row.renewed_ms ?? 0, ...(row.expires_ms === null ? {} : { expiresAfterMs: row.expires_ms }) };
 }
 
 /** A stored state as JSON; text that isn't JSON goes to the scheduler as is, which resets only that task. */

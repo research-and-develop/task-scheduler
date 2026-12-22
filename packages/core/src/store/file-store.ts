@@ -6,7 +6,7 @@ import type { RunRecord } from '../run/types.ts';
 import { CachedFile } from './file-cache.ts';
 import { openDir, remove, removeStaleTemps, tempPath } from './file-io.ts';
 import { FileHistory } from './file-history.ts';
-import { newLease, readLease, renewLease, writeLease, type FileLease } from './file-lease.ts';
+import { readLease, renewLease, writeLease, type FileLease } from './file-lease.ts';
 import { readState, writeState, type StateDoc } from './file-state.ts';
 import { lockedError, mayClaim } from './lease.ts';
 import type { MemoryStoreOptions } from './memory-store.ts';
@@ -84,7 +84,7 @@ export class FileStore implements StateStore {
         if (!mayClaim(lease, request)) throw lockedError(lease, request, files.dir);
         const state = files.state.get();
         const epoch = Math.max(lease?.epoch ?? 0, state?.epoch ?? 0) + 1;
-        const claimed = newLease(request.owner, request.now, epoch);
+        const claimed: FileLease = { owner: request.owner, renewedAt: request.now, expiresAfterMs: request.expiresAfterMs, epoch };
         writeLease(files.leasePath, tempPath(files.dir, 'lease', this.#tag), claimed, this.#flush);
         files.lease.wrote(claimed);
         removeStaleTemps(files.dir);
@@ -123,7 +123,14 @@ export class FileStore implements StateStore {
         const tasks = new Map(current?.tasks);
         for (const name of removed) tasks.delete(name);
         for (const task of put) tasks.set(task.name, task.state);
-        const doc: StateDoc = { savedAt: request.now, owner: request.owner, epoch: lease.epoch, nextSeq: Math.max(this.#runs().nextSeq, current?.nextSeq ?? 0), tasks };
+        const doc: StateDoc = {
+            savedAt: request.now,
+            owner: request.owner,
+            epoch: lease.epoch,
+            nextSeq: Math.max(this.#runs().nextSeq, current?.nextSeq ?? 0),
+            tasks,
+            unknown: current?.unknown ?? {}
+        };
         writeState(files.statePath, tempPath(files.dir, 'state', this.#tag), doc, this.#flush);
         files.state.wrote(doc);
     }

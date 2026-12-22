@@ -15,7 +15,7 @@ export const RunTrigger = {
 /** Why a run started: `'schedule'`, `'startup'`, `'dependency'`, `'manual'` or `'catch-up'`. */
 export type RunTrigger = (typeof RunTrigger)[keyof typeof RunTrigger];
 
-/** How a finished run ended. */
+/** How a finished run ended. Later versions may add values, so give a `switch` over it a default. */
 export type RunOutcome =
     /** The action returned (anything except an Error). */
     | 'success'
@@ -26,7 +26,10 @@ export type RunOutcome =
     /** The scheduler stopped before the run finished, or `cancel(runId)` was called. */
     | 'cancelled';
 
-/** A JSON-safe description of an error. */
+/**
+ * A JSON-safe description of an error. Stores are given at most 2,048 characters of `message` and 8,192 of
+ * `stack` (cut ones end in `…`); events carry them in full.
+ */
 export interface RunError {
     readonly name: string;
     readonly message: string;
@@ -41,7 +44,8 @@ export interface RunError {
 
 /**
  * One run of a task. JSON-safe (dates are ISO strings) so it can be stored or sent anywhere.
- * `run:started` carries it without the finish fields; `run:finished` carries the complete record.
+ * `run:started` carries it without the finish fields; `run:finished` carries the complete record. Later versions
+ * only ever add optional fields, so a stored record stays readable.
  */
 export interface RunRecord {
     readonly id: string;

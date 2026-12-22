@@ -471,11 +471,11 @@ Steps 3, 4, 7, 8, 9 and 10 all touch the `FileStore` files. Do them in order.
 ## Checklist
 
 - [x] 1. `FakeClock.jump`, `FakeClock.setTime`, `TimerOptions.elapsed` (system and fake clocks), split `testing/fake-clock.ts`; docs and type tests (M0).
-- [ ] 2. Versioned trigger and bounds keys in `task/trigger-key/`, `keyVersion` in entries, golden tests, injected-version tests (A1).
-- [ ] 3. Lenient entries: raw entry kept, the field table, loose records, `state.json` top-level fields, no spurious saves; tests in both stores (A2).
-- [ ] 4. `lease.json` format, version and `expiresAfterMs`; the holder's expiry in core's lease rules and `SqliteStore` (`expires_ms`), with a contract case (A3).
-- [ ] 5. `v` on history lines, newer lines' raw bytes kept through compaction while recent; fixtures updated (`file-history.test.ts`, `file-store-restart.test.ts`, `file-store.test.ts`, `lease.test.ts`) (A3).
-- [ ] 6. SQLite schema description, migration loop, table check, reset tests for both stores; `toStoredRun` caps and skipping bad records in both stores (A4, A5).
+- [x] 2. Versioned trigger and bounds keys in `task/trigger-key/`, `keyVersion` in entries, golden tests, injected-version tests (A1).
+- [x] 3. Lenient entries: raw entry kept, the field table, loose records, `state.json` top-level fields, no spurious saves; tests in both stores (A2).
+- [x] 4. `lease.json` format, version and `expiresAfterMs`; the holder's expiry in core's lease rules and `SqliteStore` (`expires_ms`), with a contract case (A3).
+- [x] 5. `v` on history lines, newer lines' raw bytes kept through compaction while recent; fixtures updated (`file-history.test.ts`, `file-store-restart.test.ts`, `file-store.test.ts`, `lease.test.ts`) (A3).
+- [x] 6. SQLite schema description, migration loop, table check, reset tests for both stores; `toStoredRun` caps and skipping bad records in both stores (A4, A5).
 - [ ] 7. Split `file-io.ts`; `fs-retry.ts` and `sleepSync` with the guard rule; full writes and temp cleanup; `syncDir` codes (B5, C1, C5).
 - [ ] 8. `file-claim.ts`: the seven claim steps, deterministic tests (fresh lock, stale lock, the lock taken away before step 3 and before step 6, three claimers on one stale lock, a clean release then a claim keeps the epoch rising, `EPERM` with no lock), and a multi-process test asserting one winner per round (B4).
 - [ ] 9. `renew` and `release` hardening, cleanup inside the lock (B4).
@@ -609,3 +609,19 @@ reviewing design choices 5–10.
     is subtracted), so `elapsed` timers need no second clock and stay in the guard's one home for `setTimeout`.
   - **`setTime` is synchronous** (it fires nothing), and `jump` allows as many firings at one instant as there were
     timers pending, on top of the loop cap.
+- **2026-12-22, M1 (steps 2-6):**
+  - **Existing v1 segments are always written;** "omit at default" is the rule for fields added later. The serializer
+    takes every field out of the trigger, so a new one fails to compile until it is written into the key.
+  - **Entry fields are written in one fixed order.** Before, a restored task whose fields had been saved in another order
+    was saved again at start for no reason. An unreadable value is written back in its field's own place.
+  - **A readable `paused` is written back as stored too,** so extra fields inside it survive as well.
+  - **All unreadable fields of an entry go into one `STORE_INVALID` report,** run records included (the table above
+    didn't say so for them). A time no `Date` can hold counts as unreadable, since printing it made `start()` throw.
+  - **Compaction keeps every newer history line,** not only recent ones, and doesn't count them towards its limit. With
+    A3's rule, a downgrade with over 1,000 newer lines would have dropped them all at its first claim, and lines that
+    stay but are counted would trigger a compaction at every append. The file stays bounded: only the newer version
+    adds such lines.
+  - **`FileLease` no longer reads `host` and `pid`:** they are only written, for people.
+  - **The SQLite schema description is `{ migrations, tables }`.** Its version is the number of migrations, and the first
+    one creates the tables, so "create" and "migrate" can't drift apart.
+  - **An invalid or over-an-hour `expires_ms` in SQLite is ignored** (the request's expiry counts), rather than refused.

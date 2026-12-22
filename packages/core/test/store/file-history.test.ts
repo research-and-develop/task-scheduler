@@ -34,14 +34,14 @@ const listed = (store: FileStore, query: { tasks?: string[]; limit?: number; cur
     store.listRuns({ limit: 100, ...query }).runs.map(record => record.id);
 
 describe('FileStore history', () => {
-    it('appends one { seq, run } line per run and reads them back in a new instance', () => {
+    it('appends one { v, seq, run } line per run and reads them back in a new instance', () => {
         const dir = freshDir();
         const store = new FileStore({ dir });
         store.recordRun(run('a', 'one'));
         store.recordRun(run('b', 'two'));
         expect(lines(dir).map(line => JSON.parse(line) as unknown)).toEqual([
-            { seq: 0, run: run('a', 'one') },
-            { seq: 1, run: run('b', 'two') }
+            { v: 1, seq: 0, run: run('a', 'one') },
+            { v: 1, seq: 1, run: run('b', 'two') }
         ]);
         expect(listed(new FileStore({ dir }))).toEqual(['two', 'one']);
     });
@@ -50,7 +50,7 @@ describe('FileStore history', () => {
         const dir = freshDir();
         const store = new FileStore({ dir });
         store.recordRun(run('a', 'whole'));
-        appendFileSync(join(dir, 'runs.jsonl'), '{"seq":1,"run":{"id":"torn"');
+        appendFileSync(join(dir, 'runs.jsonl'), '{"v":1,"seq":1,"run":{"id":"torn"');
         const next = new FileStore({ dir });
         next.claim(as('a'));
         next.recordRun(run('a', 'after'));
@@ -69,11 +69,11 @@ describe('FileStore history', () => {
 
     it('skips lines that are not runs', () => {
         const dir = freshDir();
-        writeFileSync(join(dir, 'runs.jsonl'), `not json\n{"seq":-1,"run":{}}\n${JSON.stringify({ seq: 3, run: run('a', 'ok') })}\n`);
+        writeFileSync(join(dir, 'runs.jsonl'), `not json\n{"seq":-1,"run":{}}\n${JSON.stringify({ v: 1, seq: 2, run: { task: 'a', startedAt: 'x' } })}\n${JSON.stringify({ v: 1, seq: 3, run: run('a', 'ok') })}\n`);
         const store = new FileStore({ dir });
         expect(listed(store)).toEqual(['ok']);
         store.recordRun(run('a', 'next'));
-        expect(lines(dir).at(-1)).toBe(JSON.stringify({ seq: 4, run: run('a', 'next') }));
+        expect(lines(dir).at(-1)).toBe(JSON.stringify({ v: 1, seq: 4, run: run('a', 'next') }));
     });
 
     it("continues from state.json's nextSeq when runs.jsonl lost its newest lines", () => {
@@ -135,7 +135,7 @@ describe('FileStore history compaction', () => {
 
     it('compacts at claim when the file is already over, so a crash loop cannot let it grow', () => {
         const dir = freshDir();
-        const text = Array.from({ length: 1100 }, (_, seq) => JSON.stringify({ seq, run: run('a') })).join('\n') + '\n';
+        const text = Array.from({ length: 1100 }, (_, seq) => JSON.stringify({ v: 1, seq, run: run('a') })).join('\n') + '\n';
         writeFileSync(join(dir, 'runs.jsonl'), text);
         const store = new FileStore({ dir, historyLimit: 5 });
         store.claim(as('a'));

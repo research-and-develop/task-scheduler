@@ -142,7 +142,7 @@ It keeps three files in `dir`, which is created if it's missing:
 
 | File | Holds |
 |---|---|
-| `state.json` | Every task's state, with when and by whom it was saved. Indented, so you can read it, and edit it while the scheduler is stopped. |
+| `state.json` | Every task's state, with when and by whom it was saved. Indented, so you can read it. |
 | `runs.jsonl` | Run history, one run per line, in the order recorded. |
 | `lease.json` | Who holds the store: owner, host, process id. Its modification time is when the lease was last renewed. Deleted at a clean `stop()`. |
 
@@ -164,10 +164,13 @@ It keeps three files in `dir`, which is created if it's missing:
   lines, it is rewritten with only the runs kept; `next` cursors from before still work. A line cut short by a crash
   is dropped at the next start. About 0.5 KB per run: five tasks every 5 minutes with the default limit keep it under
   1.5 MB.
+- **The files are internal** and may change between versions. One edit is promised to work: deleting a task's key to
+  [reset it](#resetting-state).
 - **Permissions:** on Linux and macOS the directory is created for its owner only (`0700`) and the files are `0600`.
   Windows ignores these modes. The store refuses a `state.json` or `lease.json` that is a symbolic link.
 - **Errors:** a file it can't read, or a `state.json` from a newer version, fails `start()` with `STORE_INVALID`,
-  naming the file and the way out. A file-system error (permissions, a full disk) is `INTERNAL`, with the path. A
+  naming the file and the way out. A `lease.json` that isn't a lease can simply be deleted, with the scheduler
+  stopped: it holds no task state. A file-system error (permissions, a full disk) is `INTERNAL`, with the path. A
   directory it can't write fails `start()` at once, not the first save.
 - **One holder.** Every save and renewal checks `lease.json` first. Each claim also raises an epoch, and a save won't
   replace a `state.json` written under a newer one, so a scheduler that lost the store can't overwrite its
@@ -196,8 +199,22 @@ It keeps three files in `dir`, which is created if it's missing:
 the same clear error, and no task runs with wrong state in the meantime.
 
 One task's entry that can't be read only resets that task, with a `STORE_INVALID` `scheduler:error`; its entry is
-replaced at the next save. An entry written by a newer version of the scheduler is left untouched, and the task runs
-with fresh state in this process.
+replaced at the next save. If only some of its fields can't be read, the rest is used and the error says what became
+of each: an unreadable pause keeps the task paused, an unreadable time starts its schedule counts over, and an
+unreadable `lastRun`, `lastSuccess` or `lastFailure` is left out until the next one.
+
+### Upgrades, downgrades and rolling deploys
+
+Two versions of the scheduler may take turns on one store:
+- **Fields an older version doesn't know are kept** and written back with its saves. They are dropped only when the
+  task's trigger changes, since they may describe the old schedule.
+- **An entry in a format only a newer version can read is left untouched.** The task runs with fresh state in the older
+  one, which reports it. When the newer version is back, it continues from that entry, which knows nothing of the runs
+  in between.
+- **An old version waits for a new one's lease** as for any other, and the other way round.
+- **History recorded in a newer format** isn't listed by an older version, but isn't lost either.
+- **A whole store in a newer format** (`state.json`, or the SQLite schema) fails `start()` with `STORE_INVALID` rather
+  than being overwritten.
 
 ## Operating
 
@@ -242,7 +259,8 @@ Exit once `stop()` is done: `process.once('SIGTERM', () => scheduler.stop().fina
 ### Resetting state
 
 With the scheduler stopped:
-- **One task:** delete its key under `"tasks"` in `state.json`. It starts fresh at the next start, as a new task.
+- **One task:** delete its key under `"tasks"` in `state.json`. It starts fresh at the next start, as a new task. (With
+  `SqliteStore`: `DELETE FROM task_scheduler_tasks WHERE name = '…'`.)
 - **Everything:** delete the directory (or move it aside, to keep it).
 
 To resume paused tasks at start without touching the files, read the names from your own configuration:
@@ -278,7 +296,8 @@ interface Store {
 
 The rules, decided on `request.now` (the scheduler's clock; a store never reads the time itself):
 - A lease is **live** while `now - renewedAt < expiresAfterMs`. One renewed further in the future than
-  `expiresAfterMs` (a clock set back) counts as expired.
+  `expiresAfterMs` (a clock set back) counts as expired. Store the holder's `expiresAfterMs` with the lease and use
+  the longer of that and the request's, so versions with different timings agree on when a lease ends.
 - `claim` takes a missing, expired or own lease and returns the saved tasks. A live lease of another owner throws a
   `TaskSchedulerError` with code `STORE_LOCKED` that names the holder.
 - `renew` and `saveTasks` work for the holder, even after its lease expired, as long as nobody took it. Otherwise
@@ -287,7 +306,11 @@ The rules, decided on `request.now` (the scheduler's clock; a store never reads 
 - `release` by another owner does nothing. The store can be claimed again at once.
 - `claim` may return `tookOverFrom` (`{ owner, renewedAt }`) when it took an expired lease that was never given back;
   the scheduler logs it.
-- A stored task's `state` is JSON the scheduler writes and reads. Store it as is.
+- A stored task's `state` is JSON the scheduler writes and reads. Store it as is, with every field: its format is
+  internal and versioned by the scheduler.
+- Run records only ever gain optional fields, and `outcome` may gain values, so store the record whole. A very long
+  `error.message` or `error.stack` is already cut (to 2,048 and 8,192 characters). When reading, skip a stored
+  record that is damaged rather than fail the page.
 
 `storeContract` from `/testing` checks all of this:
 

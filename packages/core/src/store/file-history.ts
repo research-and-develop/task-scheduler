@@ -4,7 +4,14 @@ import type { RunRecord } from '../run/types.ts';
 import { append, fileSize, readBytes, truncate, writeAtomic } from './file-io.ts';
 import { RunIndex } from './run-index.ts';
 import type { StorePage } from './store.ts';
+import { isStoredRun } from './stored-run.ts';
 
+/**
+ * The version of a line, `{ v, seq, run }`; a line without `v` is version 1. `v` and `seq` keep their meaning in
+ * every version. The run may gain optional fields without a new one; anything else in the line needs it, since
+ * compaction writes back only these three.
+ */
+const LINE_VERSION = 1;
 /** `runs.jsonl` is compacted once it holds more than twice what the index keeps plus this many lines. */
 const LINE_SLACK = 1000;
 const NEWLINE = 0x0a;
@@ -12,8 +19,11 @@ const NEWLINE = 0x0a;
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** One line of `runs.jsonl`, or undefined for a line that isn't one (it's skipped, and dropped at compaction). */
-function parseLine(line: string): { seq: number; run: RunRecord } | undefined {
+/**
+ * One line of `runs.jsonl`, or undefined for a line that isn't one (it's skipped, and dropped at compaction).
+ * Without `run` it was written by a newer version: not listed, but kept as it is.
+ */
+function parseLine(line: string): { seq: number; run?: RunRecord } | undefined {
     let value: unknown;
     try {
         value = JSON.parse(line);
@@ -21,15 +31,16 @@ function parseLine(line: string): { seq: number; run: RunRecord } | undefined {
         return undefined;
     }
     if (!isObject(value) || !Number.isSafeInteger(value.seq) || (value.seq as number) < 0) return undefined;
-    const { run } = value;
-    if (!isObject(run) || typeof run.task !== 'string' || typeof run.startedAt !== 'string') return undefined;
-    return { seq: value.seq as number, run: run as unknown as RunRecord };
+    const { v = LINE_VERSION, run } = value;
+    const seq = value.seq as number;
+    if (Number.isSafeInteger(v) && (v as number) > LINE_VERSION) return { seq };
+    return v === LINE_VERSION && isStoredRun(run) ? { seq, run } : undefined;
 }
 
-const toLine = (seq: number, run: RunRecord) => `${JSON.stringify({ seq, run })}\n`;
+const toLine = (seq: number, run: RunRecord) => `${JSON.stringify({ v: LINE_VERSION, seq, run })}\n`;
 
 /**
- * Run history in `runs.jsonl`: one `{ seq, run }` per line, appended in the order recorded. Queries use an
+ * Run history in `runs.jsonl`: one `{ v, seq, run }` per line, appended in the order recorded. Queries use an
  * index of the last `historyLimit` runs per task, rebuilt from the file whenever it changed size (another
  * process, or a restart, wrote to it). Cursors are `f:<seq>`.
  */
@@ -38,7 +49,10 @@ export class FileHistory {
     readonly #temp: string;
     readonly #limit: number;
     #index: RunIndex;
+    /** Lines a newer version wrote, as they are, oldest first. Only that version adds any, so they can't pile up. */
+    #newer: { readonly seq: number; readonly line: string }[] = [];
     #nextSeq = 0;
+    /** The file's other lines: this version's and junk. */
     #lines = 0;
     /** The file's size when last read or written by this instance; undefined until then. */
     #size: number | undefined;
@@ -74,17 +88,22 @@ export class FileHistory {
             if (repair) truncate(this.#path, end);
         }
         const index = new RunIndex(this.#limit, 'f');
+        const newer: { seq: number; line: string }[] = [];
         let lines = 0;
         let last = -1;
         for (const line of bytes.subarray(0, end).toString('utf8').split('\n')) {
             if (line === '') continue;
-            lines++;
             const entry = parseLine(line);
-            if (entry === undefined) continue;
-            index.add(entry.run, entry.seq);
-            last = Math.max(last, entry.seq);
+            if (entry !== undefined) last = Math.max(last, entry.seq);
+            if (entry !== undefined && entry.run === undefined) {
+                newer.push({ seq: entry.seq, line: `${line}\n` });
+                continue;
+            }
+            lines++;
+            if (entry?.run !== undefined) index.add(entry.run, entry.seq);
         }
         this.#index = index;
+        this.#newer = newer;
         this.#lines = lines;
         this.#nextSeq = Math.max(this.#nextSeq, minSeq, last + 1);
         this.#size = repair ? end : bytes.length;
@@ -139,10 +158,14 @@ export class FileHistory {
         }
     }
 
-    /** Rewrites the file with only the runs the index keeps, through a temp file and a rename. */
+    /**
+     * Rewrites the file with only the runs the index keeps, through a temp file and a rename. Lines a newer
+     * version wrote stay, so trying an older version for a while loses no history.
+     */
     #compact(): void {
         const kept = this.#index.all();
-        const text = kept.map(entry => toLine(entry.seq, entry.run)).join('');
+        const lines = [...this.#newer, ...kept.map(({ seq, run }) => ({ seq, line: toLine(seq, run) }))];
+        const text = lines.sort((a, b) => a.seq - b.seq).map(({ line }) => line).join('');
         writeAtomic(this.#path, this.#temp, text, { flush: this.#flush });
         this.#lines = kept.length;
         this.#size = Buffer.byteLength(text);

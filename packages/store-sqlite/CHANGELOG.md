@@ -14,5 +14,6 @@ newer), with no dependencies.
 - History keeps the last `historyLimit` runs per task (default 1000), indexed by task and start time.
 - Saves are flushed to disk (`synchronous = FULL`); lease renewals and history records aren't. `flush: false` skips
   flushing for every write, for tests. `':memory:'` keeps everything in memory.
-- A file that isn't a SQLite database, a newer schema, or a database with other tables (without `shared: true`) is
-  `STORE_INVALID`.
+- A file that isn't a SQLite database, a newer schema, a database with some of the store's tables missing, or one with
+  other tables (without `shared: true`) is `STORE_INVALID`. A damaged history row is skipped.
+- Later versions change the schema in place, in one transaction, when they first open the database.

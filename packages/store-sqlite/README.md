@@ -67,6 +67,8 @@ your application set it:
   loop when your application shares the process.
 - **Back up and reset the file as your application's.** Resetting the scheduler means deleting its rows, not the
   file.
+- **A new version of this package may change its own tables** (add a column or a table) when it first opens the
+  database, inside your file. It never touches yours.
 
 ## Why SQLite
 
@@ -88,12 +90,16 @@ production:
   closes. It is capped at 64 MB once checkpoints can run again.
 - **Saves are flushed to disk** (`synchronous = FULL`), so a save survives a power cut. Lease renewals and history
   records aren't, which in WAL mode can lose the last few of them in a power cut but never corrupts the file.
-- **Errors:** a file that isn't a SQLite database, one written by a newer version of this package, or a database that
-  holds other tables (without `shared: true`) makes `start()` reject with `STORE_INVALID`. Anything else, including a database another
-  connection is writing, is `INTERNAL`, reported through `scheduler:error` and tried again.
+- **Errors:** a file that isn't a SQLite database, one written by a newer version of this package, one with some of
+  the store's tables missing, or a database that holds other tables (without `shared: true`) makes `start()` reject
+  with `STORE_INVALID`. Anything else, including a database another connection is writing, is `INTERNAL`, reported
+  through `scheduler:error` and tried again. A damaged history row is skipped.
+- **Upgrades** change the database in place, in one transaction, the first time the new version opens it. During a
+  rolling deploy, a process of the older version that has it open keeps working; one started afterwards is refused
+  with `STORE_INVALID`.
 - **Resetting:** with the scheduler stopped, `DELETE FROM task_scheduler_tasks WHERE name = 'report'` resets one
   task. Deleting the file (with its `-wal` and `-shm`) resets everything; in a shared database, drop the
-  `task_scheduler_` tables instead.
+  `task_scheduler_` tables instead. Everything else about the tables is internal and may change between versions.
 
 ## Versions
 

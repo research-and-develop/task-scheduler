@@ -130,12 +130,12 @@ export function readJson(path: string): unknown {
     return bytes === undefined ? undefined : parseJson(path, bytes);
 }
 
-/** `bytes` (read from `path`) parsed as JSON. Text that isn't JSON is STORE_INVALID. */
-export function parseJson(path: string, bytes: Buffer): unknown {
+/** `bytes` (read from `path`) parsed as JSON. Text that isn't JSON is STORE_INVALID, with `fix` as the way out. */
+export function parseJson(path: string, bytes: Buffer, fix?: string): unknown {
     try {
         return JSON.parse(bytes.toString('utf8')) as unknown;
     } catch (error) {
-        throw invalidFile(path, `isn't valid JSON (${messageOf(error)})`);
+        throw invalidFile(path, `isn't valid JSON (${messageOf(error)})`, fix);
     }
 }
 

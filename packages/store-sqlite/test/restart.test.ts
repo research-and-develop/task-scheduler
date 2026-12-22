@@ -72,6 +72,47 @@ describe('restarting on a SqliteStore', () => {
         await second.scheduler.stop();
     });
 
+    it('resets one task when its row in task_scheduler_tasks is deleted, as documented', async () => {
+        const path = freshPath();
+        const clock = createFakeClock(Date.UTC(2026, 0, 5, 8));
+        const first = boot(path, clock);
+        first.scheduler.add({ ...thrice, name: 'other' });
+        await first.scheduler.start();
+        await clock.advance(2 * MINUTE);
+        await first.scheduler.stop();
+        const db = new DatabaseSync(path);
+        db.prepare('DELETE FROM task_scheduler_tasks WHERE name = ?').run('thrice');
+        db.close();
+
+        const second = boot(path, clock);
+        second.scheduler.add({ ...thrice, name: 'other' });
+        await second.scheduler.start();
+        expect(second.scheduler.get('thrice')?.runCount).toBe(0);
+        expect(second.scheduler.get('other')?.runCount).toBe(2);
+        await second.scheduler.stop();
+        expect(second.errors).toEqual([]);
+    });
+
+    it('keeps fields from a newer version in an entry through its own saves', async () => {
+        const path = freshPath();
+        const clock = createFakeClock(Date.UTC(2026, 0, 5, 8));
+        const first = boot(path, clock);
+        await first.scheduler.start();
+        await clock.advance(MINUTE);
+        await first.scheduler.stop();
+        const db = new DatabaseSync(path);
+        db.exec("UPDATE task_scheduler_tasks SET state = json_set(state, '$.later', json('{\"a\":1}'))");
+
+        const second = boot(path, clock);
+        await second.scheduler.start();
+        await clock.advance(MINUTE);
+        await second.scheduler.stop();
+        const { state } = db.prepare('SELECT state FROM task_scheduler_tasks').get() as { state: string };
+        db.close();
+        expect(JSON.parse(state)).toMatchObject({ runCount: 2, later: { a: 1 } });
+        expect(second.errors).toEqual([]);
+    });
+
     it('makes start() reject with STORE_INVALID for a file that is not a store', async () => {
         const path = freshPath();
         const db = new DatabaseSync(path);

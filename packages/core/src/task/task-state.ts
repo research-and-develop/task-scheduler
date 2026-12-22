@@ -44,6 +44,12 @@ export interface TaskState {
     catchUpTried?: number;
 }
 
+/**
+ * The times that belong to the trigger. A different trigger starts them over (with `occurrences`), as
+ * `update()` does. None can be later than now; if one is, the clock went backwards.
+ */
+export const SCHEDULE_TIMES = ['lastScheduledFor', 'coveredUntil', 'openSince', 'catchUpTried'] as const;
+
 /** The state of a task that has never run. */
 export function initialTaskState(): TaskState {
     return { runCount: 0, occurrences: 0, consecutiveFailures: 0 };

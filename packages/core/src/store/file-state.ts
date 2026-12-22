@@ -2,7 +2,7 @@ import { invalidFile, readJson, writeAtomic } from './file-io.ts';
 
 /** Marks `state.json` as this store's, so a stray JSON file in the directory isn't mistaken for it. */
 export const STATE_FORMAT = 'task-scheduler/file-store';
-/** Version 1 only ever gains optional fields; readers ignore fields they don't know. */
+/** Version 1 only ever gains optional fields; a reader that doesn't know them writes them back (`unknown`). */
 export const STATE_VERSION = 1;
 
 /** `state.json`: every task's stored state, and who saved it when. */
@@ -16,6 +16,8 @@ export interface StateDoc {
     readonly nextSeq: number;
     /** By task name, in a Map so a name like `__proto__` is just a name. */
     readonly tasks: ReadonlyMap<string, unknown>;
+    /** Top-level fields this version doesn't know. */
+    readonly unknown?: Readonly<Record<string, unknown>>;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -40,16 +42,17 @@ export function readState(path: string): StateDoc | undefined {
             'upgrade @research-and-develop/task-scheduler to use it, or move it aside to start fresh (with the scheduler stopped)'
         );
     }
-    const { savedAt, owner, epoch, nextSeq, tasks } = value;
+    const { format: _format, version: _version, savedAt, owner, epoch, nextSeq, tasks, ...unknown } = value;
     if (!Number.isFinite(savedAt) || typeof owner !== 'string' || !isCount(epoch) || !isCount(nextSeq) || !isObject(tasks)) {
         throw invalidFile(path, 'is missing savedAt, owner, epoch, nextSeq or tasks, or one of them has the wrong type');
     }
-    return { savedAt: savedAt as number, owner, epoch, nextSeq, tasks: new Map(Object.entries(tasks)) };
+    return { savedAt: savedAt as number, owner, epoch, nextSeq, tasks: new Map(Object.entries(tasks)), unknown };
 }
 
 /**
- * Writes the state through a temp file and a rename, indented so a person can read and edit it while the
- * scheduler is stopped. Throws before touching the file if a value can't be turned into JSON.
+ * Writes the state through a temp file and a rename, indented so a person can read it, and reset a task by
+ * deleting its key under `tasks` while the scheduler is stopped (the one edit that is promised to work). Throws
+ * before touching the file if a value can't be turned into JSON.
  */
 export function writeState(path: string, temp: string, doc: StateDoc, flush: boolean): void {
     const text = JSON.stringify(
@@ -60,6 +63,7 @@ export function writeState(path: string, temp: string, doc: StateDoc, flush: boo
             owner: doc.owner,
             epoch: doc.epoch,
             nextSeq: doc.nextSeq,
+            ...doc.unknown,
             tasks: Object.fromEntries(doc.tasks)
         },
         null,

@@ -4,6 +4,8 @@ import type { LeaseRequest, StateStore, StoreClaim, StoredTask } from './store.t
 
 const LOCATION = 'the in-memory state store';
 
+const leaseFor = ({ owner, now, expiresAfterMs }: LeaseRequest): Lease => ({ owner, renewedAt: now, expiresAfterMs });
+
 /**
  * An in-memory state store, for tests: share one between two schedulers in turn to restart in one
  * process. It follows every rule of a real state store (leases, atomic saves) and passes `storeContract`.
@@ -26,17 +28,17 @@ export function createMemoryStateStore(options: MemoryStoreOptions = {}): StateS
         claim(request): StoreClaim {
             if (!mayClaim(lease, request)) throw lockedError(lease, request, LOCATION);
             const previous = lease;
-            lease = { owner: request.owner, renewedAt: request.now };
+            lease = leaseFor(request);
             return {
                 tasks: [...tasks].map(([name, json]): StoredTask => ({ name, state: JSON.parse(json) as unknown })),
                 location: LOCATION,
                 ...(lastSavedAt === undefined ? {} : { lastSavedAt }),
-                ...(previous === undefined || previous.owner === request.owner ? {} : { tookOverFrom: previous })
+                ...(previous === undefined || previous.owner === request.owner ? {} : { tookOverFrom: { owner: previous.owner, renewedAt: previous.renewedAt } })
             };
         },
         renew(request) {
             assertHolder(request);
-            lease = { owner: request.owner, renewedAt: request.now };
+            lease = leaseFor(request);
         },
         saveTasks(request, put, remove) {
             assertHolder(request);

@@ -3,7 +3,7 @@ import { validateGraph } from '../task/graph.ts';
 import { normalizeTask } from '../task/normalize.ts';
 import { applyTaskPatch } from '../task/patch.ts';
 import type { TaskSnapshot } from '../task/snapshot.ts';
-import { boundsKey, triggerKey } from '../task/trigger-key.ts';
+import { currentKeys } from '../task/trigger-key/index.ts';
 import type { TaskTrigger } from '../task/types.ts';
 import type { SchedulerContext } from './context.ts';
 import type { Dispatcher } from './dispatcher.ts';
@@ -27,8 +27,9 @@ export interface UpdateDeps {
 type TriggerChange = 'trigger' | 'bounds' | 'none';
 
 function compareTriggers(before: TaskTrigger, after: TaskTrigger): TriggerChange {
-    if (triggerKey(before) !== triggerKey(after)) return 'trigger';
-    return boundsKey(before) === boundsKey(after) ? 'none' : 'bounds';
+    const [old, now] = [currentKeys(before), currentKeys(after)];
+    if (old.trigger !== now.trigger) return 'trigger';
+    return old.bounds === now.bounds ? 'none' : 'bounds';
 }
 
 /**

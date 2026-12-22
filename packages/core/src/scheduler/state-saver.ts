@@ -1,7 +1,9 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
 import type { LeaseRequest, StateStore, StoredTask } from '../store/store.ts';
-import { toStoredState } from '../store/stored-task.ts';
-import { boundsKey, triggerKey } from '../task/trigger-key.ts';
+import type { StoredTaskState } from '../store/stored-task-read.ts';
+import { NOTHING_KEPT, toStoredState, type KeptFields } from '../store/stored-task.ts';
+import { currentKeys } from '../task/trigger-key/index.ts';
+import type { NormalizedTask } from '../task/types.ts';
 import type { Timer } from '../time/clock.ts';
 import type { SchedulerContext } from './context.ts';
 
@@ -25,6 +27,8 @@ export class StateSaver {
     readonly #onLocked: (error: unknown) => void;
     /** Each task's stored JSON as last saved (or loaded). */
     readonly #saved = new Map<string, string>();
+    /** What a restored entry holds that this version can't use, and the trigger key it was restored for. */
+    readonly #kept = new Map<string, { readonly fields: KeptFields; readonly trigger: string }>();
     readonly #removed = new Set<string>();
     /** Entries written by a newer version: never overwritten. */
     readonly #frozen = new Set<string>();
@@ -57,9 +61,17 @@ export class StateSaver {
         this.#retryTimer = undefined;
     }
 
-    /** What the store holds for a task, as restored, so an unchanged task isn't saved again. */
-    loaded(name: string, state: unknown): void {
-        this.#saved.set(name, JSON.stringify(state));
+    /**
+     * What the store holds for a task, as restored. An unchanged task isn't saved again, and fields this version
+     * can't use are saved back with it, except unknown ones after its trigger changed.
+     */
+    loaded(task: NormalizedTask, entry: StoredTaskState, triggerChanged: boolean): void {
+        const { name } = task;
+        const { keys, state, kept, scheduleLost } = entry;
+        // Compared with what the next save would write. The stored text itself may order its fields differently.
+        if (!scheduleLost) this.#saved.set(name, JSON.stringify(toStoredState(state, keys, kept)));
+        const fields = triggerChanged ? { ...kept, unknown: {} } : kept;
+        this.#kept.set(name, { fields, trigger: currentKeys(task.trigger).trigger });
     }
 
     /** Never save this task in this process: its entry was written by a newer version. */
@@ -70,6 +82,7 @@ export class StateSaver {
     /** A removed task: its entry is deleted in the next save, and a task added later under the name starts fresh. */
     removed(name: string): void {
         this.#saved.delete(name);
+        this.#kept.delete(name);
         this.#frozen.delete(name);
         this.#removed.add(name);
     }
@@ -125,7 +138,8 @@ export class StateSaver {
         for (const runtime of this.#ctx.registry.all()) {
             const { name, trigger } = runtime.task;
             if (this.#frozen.has(name)) continue;
-            const text = JSON.stringify(toStoredState(runtime.state, triggerKey(trigger), boundsKey(trigger)));
+            const keys = currentKeys(trigger);
+            const text = JSON.stringify(toStoredState(runtime.state, keys, this.#keptFor(name, keys.trigger)));
             if (this.#saved.get(name) !== text) {
                 put.push({ name, state: JSON.parse(text) as unknown });
                 texts.set(name, text);
@@ -146,6 +160,16 @@ export class StateSaver {
         for (const name of remove) this.#removed.delete(name);
         this.#succeeded();
         return true;
+    }
+
+    #keptFor(name: string, trigger: string): KeptFields {
+        const kept = this.#kept.get(name);
+        if (kept === undefined) return NOTHING_KEPT;
+        if (kept.trigger === trigger) return kept.fields;
+        // `update()` changed the trigger: unknown fields may describe the old schedule.
+        const fields = { ...kept.fields, unknown: {} };
+        this.#kept.set(name, { fields, trigger });
+        return fields;
     }
 
     #failed(error: unknown): void {

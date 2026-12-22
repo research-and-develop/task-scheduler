@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ErrorCode } from '../../src/errors.ts';
@@ -53,7 +53,16 @@ describe('FileStore', () => {
             nextSeq: 0,
             tasks: { x: { v: 1, runCount: 2 } }
         });
-        expect(readJson(join(dir, 'lease.json'))).toMatchObject({ owner: 'a', epoch: 1, pid: process.pid, claimedAt: new Date(T0).toISOString() });
+        expect(readJson(join(dir, 'lease.json'))).toEqual({
+            format: 'task-scheduler/file-store-lease',
+            version: 1,
+            owner: 'a',
+            host: hostname(),
+            pid: process.pid,
+            epoch: 1,
+            expiresAfterMs: 30_000,
+            claimedAt: new Date(T0).toISOString()
+        });
         expect(statSync(join(dir, 'lease.json')).mtimeMs).toBe(T0);
     });
 
@@ -198,13 +207,26 @@ describe('FileStore: files it cannot use', () => {
         ['state.json', '[]', "isn't a task-scheduler state file"],
         ['state.json', JSON.stringify({ ...valid, format: 'other' }), "isn't a task-scheduler state file"],
         ['state.json', JSON.stringify({ ...valid, version: 'one' }), 'has no valid "version"'],
-        ['state.json', JSON.stringify({ ...valid, tasks: [] }), 'is missing savedAt, owner, epoch, nextSeq or tasks'],
-        ['lease.json', '{"owner": "a"}', "isn't a lease"],
-        ['lease.json', 'garbage', "isn't valid JSON"]
+        ['state.json', JSON.stringify({ ...valid, tasks: [] }), 'is missing savedAt, owner, epoch, nextSeq or tasks']
     ])('%s containing %s fails claim with STORE_INVALID, the path and the way out', (name, text, problem) => {
         const store = withFile(name, text);
         expect(() => store.claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, `${name} ${problem}`));
         expect(() => store.claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, 'restore it from a backup, or move it aside'));
+    });
+
+    const lease = { format: 'task-scheduler/file-store-lease', version: 1, owner: 'z', epoch: 1, expiresAfterMs: 30_000 };
+    it.each([
+        ['nothing', '', "isn't valid JSON"],
+        ['garbage', 'garbage', "isn't valid JSON"],
+        ['no format', JSON.stringify({ ...lease, format: undefined }), `isn't a lease (it needs "format": "task-scheduler/file-store-lease")`],
+        ['no owner', JSON.stringify({ ...lease, owner: undefined }), "isn't a lease (its owner, epoch or expiresAfterMs is missing or wrong)"],
+        ['no epoch', JSON.stringify({ ...lease, epoch: -1 }), "isn't a lease"],
+        ['a zero expiry', JSON.stringify({ ...lease, expiresAfterMs: 0 }), "isn't a lease"],
+        ['an expiry of over an hour', JSON.stringify({ ...lease, expiresAfterMs: 3_600_001 }), "isn't a lease"]
+    ])('lease.json with %s fails claim with STORE_INVALID, saying to delete it', (_case, text, problem) => {
+        const store = withFile('lease.json', text);
+        expect(() => store.claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, `lease.json ${problem}`));
+        expect(() => store.claim(as('a'))).toThrow(code(ErrorCode.STORE_INVALID, 'delete it (with the scheduler stopped); it holds no task state'));
     });
 
     it('refuses state written by a newer version, and leaves it untouched', () => {

@@ -29,6 +29,12 @@ as before. Pass `new FileStore({ dir })` to keep task state across restarts.
   ran out while stopped is a missed run, decided by `catchUp`.
 - New error codes `STORE_LOCKED` and `STORE_INVALID` (a stored entry that can't be read, or was written by a newer
   version).
+- **Stored data survives upgrades, downgrades and rolling deploys.** Every stored format has a version. An older
+  scheduler writes back the fields it doesn't know and never overwrites an entry only a newer one can read. One field
+  that can't be read no longer costs the whole entry: a task with an unreadable pause stays paused.
+- **Stores are given at most 2,048 characters of an `error.message` and 8,192 of an `error.stack`,** in history and in
+  saved state, so one failure can't fill the store. This includes `history()` with the default in-memory store; events
+  and logs carry them in full.
 - `/testing`: `createMemoryStateStore()` and `simulateCrash(scheduler)`, and `storeContract` checks the state rules
   too.
 - `start()` called again while it waits for the store returns the same promise.

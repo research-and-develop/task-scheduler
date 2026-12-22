@@ -6,7 +6,7 @@ import {
     type StoreQuery
 } from '@research-and-develop/task-scheduler';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { TABLES } from './schema.ts';
+import { TABLES } from './migrations.ts';
 
 /** `s:<seq>`: the runs recorded before row seq. */
 const CURSOR = /^s:(\d{1,15})$/;
@@ -26,7 +26,23 @@ export function insertRun(db: DatabaseSync, run: RunRecord, limit: number): void
     ).run(run.task, run.task, limit);
 }
 
-/** Matching runs, newest recorded first, through the `(task, seq)` and `(started_ms)` indexes. */
+/** The record in a row, or undefined if it isn't one (a damaged row): `id`, `task` and `startedAt` are all it needs. */
+function parseRecord(text: string): RunRecord | undefined {
+    let value: unknown;
+    try {
+        value = JSON.parse(text);
+    } catch {
+        return undefined;
+    }
+    if (typeof value !== 'object' || value === null) return undefined;
+    const { id, task, startedAt } = value as Record<string, unknown>;
+    return typeof id === 'string' && typeof task === 'string' && typeof startedAt === 'string' ? (value as RunRecord) : undefined;
+}
+
+/**
+ * Matching runs, newest recorded first, through the `(task, seq)` and `(started_ms)` indexes. Rows that hold no
+ * run record are skipped, and more rows read in their place, so a page is only short when there are no more runs.
+ */
 export function selectRuns(db: DatabaseSync, query: StoreQuery): StorePage {
     if (query.tasks !== undefined && query.tasks.length === 0) return { runs: [] };
     const where: string[] = [];
@@ -35,20 +51,32 @@ export function selectRuns(db: DatabaseSync, query: StoreQuery): StorePage {
         where.push(clause);
         params.push(...values);
     };
-    if (query.cursor !== undefined) add('seq < ?', readCursor(query.cursor));
     if (query.tasks !== undefined) add(`task IN (${query.tasks.map(() => '?').join(', ')})`, ...query.tasks);
     if (query.outcome !== undefined) add('outcome = ?', query.outcome);
     if (query.trigger !== undefined) add('trigger = ?', query.trigger);
     if (query.since !== undefined) add('started_ms >= ?', query.since);
     if (query.before !== undefined) add('started_ms < ?', query.before);
-    const sql = `SELECT seq, record FROM ${TABLES.runs} ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY seq DESC LIMIT ?`;
-    // One row more than asked tells whether older matching runs exist.
-    const rows = db.prepare(sql).all(...params, query.limit + 1) as { seq: number; record: string }[];
-    const page = rows.slice(0, query.limit);
+    add('seq < ?');
+    const select = db.prepare(`SELECT seq, record FROM ${TABLES.runs} WHERE ${where.join(' AND ')} ORDER BY seq DESC LIMIT ?`);
+    // One run more than asked tells whether older matching runs exist.
+    const wanted = query.limit + 1;
+    const found: { seq: number; run: RunRecord }[] = [];
+    let before = query.cursor === undefined ? Number.MAX_SAFE_INTEGER : readCursor(query.cursor);
+    let more = true;
+    while (more && found.length < wanted) {
+        const rows = select.all(...params, before, wanted) as { seq: number; record: string }[];
+        for (const { seq, record } of rows) {
+            const run = parseRecord(record);
+            if (run !== undefined) found.push({ seq, run });
+            before = seq;
+        }
+        more = rows.length === wanted;
+    }
+    const page = found.slice(0, query.limit);
     const last = page.at(-1);
     return {
-        runs: page.map(row => JSON.parse(row.record) as RunRecord),
-        ...(rows.length > query.limit && last !== undefined ? { next: `s:${last.seq}` } : {})
+        runs: page.map(({ run }) => run),
+        ...(found.length > query.limit && last !== undefined ? { next: `s:${last.seq}` } : {})
     };
 }
 

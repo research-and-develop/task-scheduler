@@ -66,6 +66,17 @@ export function stateContract({ describe, it }: ContractRunner, createStore: () 
             await store.claim(as('c', T0 + EXPIRES - 2 * EXPIRES - 1));
         });
 
+        it("keeps a lease live for as long as its holder asked, even if the request's expiry is shorter", async () => {
+            const store = await stateStore();
+            if (store === undefined) return;
+            const long = (owner: string, now: number) => ({ owner, now, expiresAfterMs: 2 * EXPIRES });
+            await store.claim(long('a', T0 - EXPIRES));
+            await store.renew(long('a', T0));
+            await assert.rejects(async () => store.claim(as('b', T0 + 2 * EXPIRES - 1)), isLocked);
+            await assert.rejects(async () => store.claim(as('b', T0 - 2 * EXPIRES)), isLocked, 'renewed ahead of a slow clock');
+            await store.claim(as('b', T0 + 2 * EXPIRES));
+        });
+
         it('lets the holder renew and save after its lease expired, while nobody took it', async () => {
             const store = await stateStore();
             if (store === undefined) return;

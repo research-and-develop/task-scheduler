@@ -2,13 +2,22 @@ import { hostname } from 'node:os';
 import { invalidFile, parseJson, readFile, touch, writeAtomic, type WriteOptions } from './file-io.ts';
 import type { Lease } from './lease.ts';
 
+/** Marks `lease.json` as this store's. */
+export const LEASE_FORMAT = 'task-scheduler/file-store-lease';
+export const LEASE_VERSION = 1;
+/** The longest `expiresAfterMs` a lease can carry, so a damaged one can't lock the store for good. */
+const MAX_EXPIRES_MS = 3_600_000;
+
 /**
- * `lease.json`: who holds the store, where it runs, and the epoch its saves are written under. When it was
- * last renewed is the file's modification time, so a renewal sets that time and rewrites nothing.
+ * `lease.json`: who holds the store, and the epoch its saves are written under. When it was last renewed is the
+ * file's modification time, so a renewal sets that time and rewrites nothing.
+ *
+ * Every version of the store must be able to read every other's lease, or a rolling deploy would crash instead of
+ * wait. So `format`, `owner`, `epoch`, `expiresAfterMs` and the modification time never change meaning, a higher
+ * `version` is read for those alone, and the other fields are for people.
  */
 export interface FileLease extends Lease {
-    readonly host: string;
-    readonly pid: number;
+    readonly expiresAfterMs: number;
     /** Grows by one at every claim, so `state.json` can tell an older holder's late save from the current one's. */
     readonly epoch: number;
 }
@@ -17,28 +26,38 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
+const FIX = 'delete it (with the scheduler stopped); it holds no task state';
+
 /** The lease in `path`, or undefined if there is none. A malformed one is STORE_INVALID. */
 export function readLease(path: string): FileLease | undefined {
     const file = readFile(path);
     if (file === undefined) return undefined;
-    const value = parseJson(path, file.bytes);
-    if (!isObject(value) || typeof value.owner !== 'string' || typeof value.host !== 'string' || !isCount(value.pid) || !isCount(value.epoch)) {
-        throw invalidFile(path, "isn't a lease (it needs owner, host, pid and epoch)");
+    const value = parseJson(path, file.bytes, FIX);
+    if (!isObject(value) || value.format !== LEASE_FORMAT) {
+        throw invalidFile(path, `isn't a lease (it needs "format": "${LEASE_FORMAT}")`, FIX);
     }
-    return { owner: value.owner, host: value.host, pid: value.pid, epoch: value.epoch, renewedAt: file.modifiedMs };
-}
-
-/** A new lease for `owner`, written by this process. */
-export function newLease(owner: string, renewedAt: number, epoch: number): FileLease {
-    return { owner, host: hostname(), pid: process.pid, renewedAt, epoch };
+    const { owner, epoch, expiresAfterMs } = value;
+    if (typeof owner !== 'string' || !isCount(epoch) || !isCount(expiresAfterMs) || expiresAfterMs === 0 || expiresAfterMs > MAX_EXPIRES_MS) {
+        throw invalidFile(path, "isn't a lease (its owner, epoch or expiresAfterMs is missing or wrong)", FIX);
+    }
+    return { owner, epoch, expiresAfterMs, renewedAt: file.modifiedMs };
 }
 
 /** Writes the lease through a temp file and a rename; the file arrives with `renewedAt` as its modification time. */
 export function writeLease(path: string, temp: string, lease: FileLease, flush: boolean): void {
-    const { owner, host, pid, epoch, renewedAt } = lease;
-    const text = `${JSON.stringify({ owner, host, pid, epoch, claimedAt: new Date(renewedAt).toISOString() }, null, 2)}\n`;
+    const { owner, epoch, expiresAfterMs, renewedAt } = lease;
+    const doc = {
+        format: LEASE_FORMAT,
+        version: LEASE_VERSION,
+        owner,
+        host: hostname(),
+        pid: process.pid,
+        epoch,
+        expiresAfterMs,
+        claimedAt: new Date(renewedAt).toISOString()
+    };
     const options: WriteOptions = { flush, modifiedMs: renewedAt };
-    writeAtomic(path, temp, text, options);
+    writeAtomic(path, temp, `${JSON.stringify(doc, null, 2)}\n`, options);
 }
 
 /** Renews the lease: sets the file's modification time to `renewedAt`. */

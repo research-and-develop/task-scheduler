@@ -1,56 +1,45 @@
 import { ErrorCode, TaskSchedulerError } from '../errors.ts';
-import { parseStoredTask } from '../store/stored-task.ts';
-import type { TaskState } from '../task/task-state.ts';
-import { boundsKey, triggerKey } from '../task/trigger-key.ts';
+import { parseStoredTask } from '../store/stored-task-read.ts';
+import { SCHEDULE_TIMES, type TaskState } from '../task/task-state.ts';
+import { matchKeys } from '../task/trigger-key/index.ts';
 import type { SchedulerContext } from './context.ts';
 import type { TaskRuntime } from './runtime.ts';
 import type { StateSaver } from './state-saver.ts';
 
 /**
- * The times that belong to the trigger. A different trigger starts them over (with `occurrences`), as
- * `update()` does. None can be later than now; if one is, the clock went backwards.
- */
-const SCHEDULE_TIMES = ['lastScheduledFor', 'coveredUntil', 'openSince', 'catchUpTried'] as const;
-
-/**
  * Applies a task's stored entry to its runtime. Returns true if state was restored, false if the task
  * starts fresh: an entry that can't be read (replaced at the next save) or one written by a newer
- * version (left untouched for good), each reported as STORE_INVALID.
+ * version (left untouched for good), each reported as STORE_INVALID. So are single fields that can't be read;
+ * the rest of the entry is then still used.
  */
 export function restoreTask(ctx: SchedulerContext, saver: StateSaver, runtime: TaskRuntime, stored: unknown): boolean {
     const name = runtime.task.name;
-    const parsed = parseStoredTask(stored);
-    if (parsed.kind === 'newer') {
+    const report = (problem: string) =>
+        ctx.reportError(new TaskSchedulerError(ErrorCode.STORE_INVALID, `the stored state of task "${name}" ${problem}`, { task: name }));
+    const newer = (version: string) => {
         saver.freeze(name);
-        ctx.reportError(
-            new TaskSchedulerError(
-                ErrorCode.STORE_INVALID,
-                `the stored state of task "${name}" was written by a newer version of the scheduler (v${parsed.version}); ` +
-                    'the task starts fresh, and its stored state is left as it is',
-                { task: name }
-            )
+        report(
+            `was written by a newer version of the scheduler (${version}); the task starts fresh, and its stored state is left as it is`
         );
         return false;
-    }
+    };
+    const parsed = parseStoredTask(stored, ctx.options.clock.now());
+    if (parsed.kind === 'newer') return newer(`v${parsed.version}`);
     if (parsed.kind === 'invalid') {
-        ctx.reportError(
-            new TaskSchedulerError(
-                ErrorCode.STORE_INVALID,
-                `the stored state of task "${name}" can't be read (${parsed.reason}); the task starts fresh, and its ` +
-                    'stored state is replaced at the next save',
-                { task: name }
-            )
-        );
+        report(`can't be read (${parsed.reason}); the task starts fresh, and its stored state is replaced at the next save`);
         ctx.persist.touch();
         return false;
     }
-    saver.loaded(name, stored);
+    const match = matchKeys(parsed.keys, runtime.task.trigger);
+    if (match === 'newer') return newer(`trigger key v${parsed.keys.version}`);
+    if (parsed.problems.length > 0) report(`has fields this version can't read: ${parsed.problems.join('; ')}`);
+    saver.loaded(runtime.task, parsed, match === 'trigger');
     const state: TaskState = { ...parsed.state };
-    if (parsed.trigger !== triggerKey(runtime.task.trigger)) {
+    if (match === 'trigger') {
         for (const field of SCHEDULE_TIMES) delete state[field];
         state.occurrences = 0;
         ctx.log('info', "the task's trigger changed since its state was saved; its schedule counts start over", name);
-    } else if (parsed.bounds !== boundsKey(runtime.task.trigger) && state.coveredUntil !== undefined) {
+    } else if (match === 'bounds' && state.coveredUntil !== undefined) {
         // New `from`, `until` or `times`: the counts stay, but nothing before now is missed under the new bounds.
         state.coveredUntil = ctx.options.clock.now();
     }
