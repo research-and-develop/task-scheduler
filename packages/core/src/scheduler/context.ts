@@ -17,12 +17,24 @@ export interface PersistHooks {
     track(write: Promise<unknown>): void;
     /** The store refused a history write because this scheduler lost the lease: stop, once. */
     lost(cause: unknown): void;
+    /**
+     * Calls `body` once the lease can be relied on: at once, unless no renewal succeeded for a while (a sleep, a blocked
+     * event loop). Then the store is asked first, and `body` is dropped if another scheduler took over.
+     */
+    whenFresh(body: () => void): void;
     /** A task was removed: its stored entry goes in the next save. */
     removed(name: string): void;
 }
 
 /** The hooks of a scheduler whose store keeps history only. */
-export const NO_PERSISTENCE: PersistHooks = Object.freeze({ enabled: false, touch() {}, track() {}, lost() {}, removed() {} });
+export const NO_PERSISTENCE: PersistHooks = Object.freeze({
+    enabled: false,
+    touch() {},
+    track() {},
+    lost() {},
+    whenFresh: (body: () => void) => body(),
+    removed() {}
+});
 
 /** What the scheduler's parts share: options, tasks, events, and safe ways to log and report errors. */
 export interface SchedulerContext {

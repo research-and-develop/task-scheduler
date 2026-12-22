@@ -208,7 +208,7 @@ durations; what the scheduler reports is numbers with `Ms`).
 | `runCount` | Attempts finished, of every outcome. |
 | `consecutiveFailures` | Failed run sequences in a row, as `pauseAfterFailures` counts them. |
 | `pause` | `{ reason: 'user' \| 'failures', at: Date }` while paused. |
-| `nextRunAt` | When the next scheduled run is due. |
+| `nextRunAt` | When the next scheduled run is due. In the past for a moment while a run waits for a [state store's lease](persistence.md#one-scheduler-per-store) after a sleep. |
 | `lastRun` | The latest finished attempt, of any outcome. |
 | `lastSuccess`, `lastFailure` | The final attempt of the latest run sequence that succeeded, or that didn't. A sequence given up by `pause()`, `remove()`, `stop()` or the runaway guard doesn't set `lastFailure`. |
 

@@ -75,8 +75,8 @@ function scheduleRetry(deps: SettleDeps, runtime: TaskRuntime, run: PendingRun, 
     const retry: PendingRetry = {
         next,
         timer: planner.setRetryTimer(at, () => {
-            runtime.retries.delete(retry);
-            deps.start(runtime, next);
+            // Gone if it was abandoned while it waited for the lease.
+            if (runtime.retries.delete(retry)) deps.start(runtime, next);
         })
     };
     runtime.retries.add(retry);

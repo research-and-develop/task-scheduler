@@ -5,13 +5,8 @@ import { isLocked } from '../store/lease.ts';
 import type { LeaseRequest, StateStore, StoreClaim } from '../store/store.ts';
 import type { Timer } from '../time/clock.ts';
 import type { SchedulerContext } from './context.ts';
+import { LEASE_EXPIRES_MS, LeaseRenewal } from './lease-renewal.ts';
 
-/** How often the holder renews its lease. */
-export const RENEW_EVERY_MS = 10_000;
-/** A lease not renewed for this long is free to take. */
-export const LEASE_EXPIRES_MS = 30_000;
-/** No successful renewal for this long: fence before anyone can take over (expiry minus one renewal). */
-export const FENCE_AFTER_MS = LEASE_EXPIRES_MS - RENEW_EVERY_MS;
 /** While another scheduler holds the store, `start()` tries again this often. */
 export const CLAIM_RETRY_MS = 10_000;
 
@@ -19,8 +14,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 /**
  * One scheduler's hold on a state store: claiming it (waiting up to `claimTimeout` while another
- * scheduler holds it), renewing it on a timer, and giving it back. When the lease is lost (another
- * owner took it, or no renewal succeeded for FENCE_AFTER_MS) it calls `onLost` once.
+ * scheduler holds it), keeping it renewed (`LeaseRenewal`), and giving it back. When the lease is lost it
+ * calls `onLost` once.
  */
 export class LeaseKeeper {
     /** `<host>:<pid>:<random>`: unique per scheduler, and says where the holder runs. */
@@ -28,20 +23,24 @@ export class LeaseKeeper {
     readonly #ctx: SchedulerContext;
     readonly #store: StateStore;
     readonly #claimTimeoutMs: number;
-    readonly #onLost: (cause: unknown) => void;
+    readonly #renewal: LeaseRenewal;
     #held = false;
     #cancelled = false;
     #wait: { readonly timer: Timer; readonly resume: () => void } | undefined;
-    #renewTimer: Timer | undefined;
-    #renewing = false;
-    #lastRenewed = 0;
-    #renewError: string | undefined;
 
     constructor(ctx: SchedulerContext, store: StateStore, claimTimeoutMs: number, onLost: (cause: unknown) => void) {
         this.#ctx = ctx;
         this.#store = store;
         this.#claimTimeoutMs = claimTimeoutMs;
-        this.#onLost = onLost;
+        this.#renewal = new LeaseRenewal({
+            ctx,
+            store,
+            request: () => this.request(),
+            onLost: cause => {
+                this.drop();
+                onLost(cause);
+            }
+        });
     }
 
     get held(): boolean {
@@ -64,9 +63,10 @@ export class LeaseKeeper {
         let waiting = false;
         for (let tries = 0; tries < maxTries; tries++) {
             this.#checkCancelled();
+            const request = this.request();
             let claim: StoreClaim;
             try {
-                claim = await this.#store.claim(this.request());
+                claim = await this.#store.claim(request);
             } catch (error) {
                 if (!isLocked(error)) throw error;
                 if (clock.now() >= deadline) {
@@ -84,7 +84,7 @@ export class LeaseKeeper {
                 continue;
             }
             this.#held = true;
-            this.#lastRenewed = clock.now();
+            this.#renewal.claimed(request.now);
             if (this.#cancelled) {
                 await this.release();
                 this.#checkCancelled();
@@ -101,17 +101,20 @@ export class LeaseKeeper {
         this.#wait?.resume();
     }
 
-    /** Starts renewing every RENEW_EVERY_MS. The timer doesn't keep Node alive by itself. */
     startRenewing(): void {
-        if (this.#held && this.#renewTimer === undefined) this.#armRenewal();
+        this.#renewal.start();
+    }
+
+    /** Calls `body` while the lease can be relied on: at once, or after a renewal. Dropped if the lease is lost. */
+    whenFresh(body: () => void): void {
+        this.#renewal.whenFresh(body);
     }
 
     /** Stops renewing without giving the lease back: after fencing, or a simulated crash. */
     drop(): void {
         this.#held = false;
         this.cancelClaim();
-        this.#renewTimer?.cancel();
-        this.#renewTimer = undefined;
+        this.#renewal.stop();
     }
 
     /** Gives the lease back. A failure is reported; the lease then expires on its own. */
@@ -139,45 +142,5 @@ export class LeaseKeeper {
             };
             this.#wait = { timer: this.#ctx.options.clock.setTimer(at, resume), resume };
         });
-    }
-
-    #armRenewal(): void {
-        const { clock } = this.#ctx.options;
-        this.#renewTimer = clock.setTimer(clock.now() + RENEW_EVERY_MS, () => void this.#renew(), { unref: true });
-    }
-
-    async #renew(): Promise<void> {
-        this.#renewTimer = undefined;
-        if (!this.#held) return;
-        const now = this.#ctx.options.clock.now();
-        if (now - this.#lastRenewed >= FENCE_AFTER_MS) {
-            this.#lose(new TaskSchedulerError(ErrorCode.STORE_LOCKED, `no lease renewal succeeded for ${FENCE_AFTER_MS / 1000}s`));
-            return;
-        }
-        this.#armRenewal();
-        if (this.#renewing) return;
-        this.#renewing = true;
-        try {
-            await this.#store.renew(this.request());
-            this.#lastRenewed = now;
-            this.#renewError = undefined;
-        } catch (error) {
-            if (isLocked(error)) {
-                this.#lose(error);
-            } else if (messageOf(error) !== this.#renewError) {
-                this.#renewError = messageOf(error);
-                this.#ctx.reportError(
-                    new TaskSchedulerError(ErrorCode.INTERNAL, 'the store failed to renew the lease; trying again', { cause: error })
-                );
-            }
-        } finally {
-            this.#renewing = false;
-        }
-    }
-
-    #lose(cause: unknown): void {
-        if (!this.#held) return;
-        this.drop();
-        this.#onLost(cause);
     }
 }

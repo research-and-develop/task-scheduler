@@ -18,8 +18,9 @@ as before. Pass `new FileStore({ dir })` to keep task state across restarts.
   through `claim.lock`. On Windows, a file another program has open for a moment (antivirus, a backup) is tried again.
 - **One scheduler per store,** through a lease renewed every 10 s. A second scheduler waits in `start()` for up to the
   new `claimTimeout` option (default `'2m'`), then rejects with `STORE_LOCKED`. A scheduler that loses its lease
-  reports `STORE_LOCKED`, cancels its runs and stops at once; a store may refuse a history record that way too. Taking over from one that crashed is logged as a `warn`
-  (`StoreClaim.tookOverFrom`).
+  reports `STORE_LOCKED`, cancels its runs and stops at once; a store may refuse a history record that way too. After a
+  sleep, a blocked event loop or a clock change it renews first: it carries on if nobody took over, and starts nothing
+  that came due if somebody did. Taking over from one that crashed is logged as a `warn` (`StoreClaim.tookOverFrom`).
 - **Missed runs are made up or reported.** With a state store, runs that came due while the scheduler was down, and a
   run a crash or `stop()` cut short, are found at `start()`. The new task option `catchUp: 'once'` makes them up with
   one run (trigger `catch-up`); `catchUpWithin` limits that to recent ones. With the default `catchUp: 'skip'`, they

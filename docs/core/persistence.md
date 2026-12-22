@@ -114,11 +114,27 @@ Two schedulers running the same tasks would run each one twice. So a scheduler h
 - It renews the lease every 10 seconds. A lease not renewed for 30 seconds is free to take, so after a crash the
   next scheduler starts within about 30 seconds.
 - A stopping scheduler keeps renewing while its tasks finish, so a new instance in a rolling deploy waits for them.
-- A scheduler that loses its lease (another one took over, or no renewal worked for 20 seconds) **fences itself**: it
-  reports `STORE_LOCKED`, cancels its running tasks at once, saves nothing more and stops.
+- A scheduler that loses its lease **fences itself**: it reports `STORE_LOCKED`, cancels its running tasks at once,
+  saves nothing more and stops. That happens when another scheduler took over, or when the store fails or hangs and no
+  renewal worked for 20 seconds. A renewal that fails then is tried once more, a second later; one that takes longer
+  than 5 seconds counts as failed. So it stops before the 30 seconds are over.
 
-The renewal timer doesn't keep Node alive by itself. Clocks that differ between hosts shorten or lengthen the 30
-seconds.
+**After a sleep** (a laptop, a paused VM) or a long block of the event loop, the lease may have expired. The scheduler
+renews it before it does anything else that came due:
+- **Nobody took over:** it carries on, and runs in progress aren't touched. What came due meanwhile runs late, once.
+- **Another scheduler took over:** it fences itself, and the runs that came due don't start. The other scheduler finds
+  them missed.
+- While a due run waits for that renewal, its `nextRunAt` is in the past. `pause()`, `update()`, `remove()` and `stop()`
+  still cancel it. With `FileStore` and `SqliteStore` there is no wait: they answer at once.
+- **Only runs started by a timer wait** (schedules and retries). `trigger()`, and tasks that run after another one, start
+  at once, so right after waking they can start in the moment before the renewal: no time to speak of with `FileStore`
+  and `SqliteStore`, up to about 5 seconds with an asynchronous store that hangs.
+
+**Clock changes don't disturb it.** Renewals count elapsed time, so they keep their pace when the clock is set back or
+forward, and the lease gets the new time at the next one. (A custom `Clock` needs to support the `elapsed` timer option
+for that.) Clocks that differ between hosts shorten or lengthen the 30 seconds.
+
+The renewal timer doesn't keep Node alive by itself.
 
 ## Choosing a store
 

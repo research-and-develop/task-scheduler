@@ -33,6 +33,11 @@ export class Planner {
      * `times: n`, the n-th firing leaves the task `done` while that run may still be in progress;
      * an `every` schedule finds that out when the run ends and it is planned again.
      *
+     * After a stall (a sleep, a blocked event loop), another scheduler may have taken over the store, so a due run
+     * waits until the lease is renewed, and nothing about the task changes before that. If the lease is lost, the
+     * run is dropped, and the next holder finds it missed. Only runs started by a timer wait: those are the ones that
+     * fire late. A `trigger()` is decided now, and runs started by the end of another one can't wait mid-way.
+     *
      * `countdownFrom`: after a restart, where an `every` schedule's countdown started (the end of its last
      * run), so it continues instead of starting over. Only for that first plan.
      */
@@ -75,7 +80,9 @@ export class Planner {
         const at = next;
         runtime.done = false;
         runtime.nextRunAt = at;
-        runtime.timer = clock.setTimer(at, () => {
+        const due = () => {
+            // Paused, removed, changed, planned again or stopped while it waited for the lease.
+            if (runtime.timer !== timer) return;
             runtime.timer = undefined;
             runtime.nextRunAt = undefined;
             runtime.state.lastScheduledFor = at;
@@ -87,7 +94,9 @@ export class Planner {
             if (schedule.kind !== 'interval') {
                 this.arm(runtime);
             }
-        });
+        };
+        const timer = clock.setTimer(at, () => this.#ctx.persist.whenFresh(due));
+        runtime.timer = timer;
         this.#ctx.events.emit('task:scheduled', { task: task.name, at: new Date(at) });
         this.#ctx.log('debug', `next run at ${new Date(at).toISOString()}`, task.name);
     }
@@ -98,9 +107,12 @@ export class Planner {
         runtime.nextRunAt = undefined;
     }
 
-    /** Arms the timer for a retry. Kept here so this stays the only module that arms run timers. */
+    /**
+     * Arms the timer for a retry, which waits for the lease like a due run: `onDue` must check that the retry is still
+     * wanted. Kept here so this stays the only module that arms run timers.
+     */
     setRetryTimer(at: number, onDue: () => void): Timer {
-        return this.#ctx.options.clock.setTimer(at, onDue);
+        return this.#ctx.options.clock.setTimer(at, () => this.#ctx.persist.whenFresh(onDue));
     }
 
     disarmAll(): void {

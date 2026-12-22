@@ -480,9 +480,9 @@ Steps 3, 4, 7, 8, 9 and 10 all touch the `FileStore` files. Do them in order.
 - [x] 8. `file-claim.ts`: the seven claim steps, deterministic tests (fresh lock, stale lock, the lock taken away before step 3 and before step 6, three claimers on one stale lock, a clean release then a claim keeps the epoch rising, `EPERM` with no lock), and a multi-process test asserting one winner per round (B4).
 - [x] 9. `renew` and `release` hardening, cleanup inside the lock (B4).
 - [x] 10. `recordRun` only by the holder, fence on its `STORE_LOCKED`; reload on the file mark; contract case (B6, L2).
-- [ ] 11. Lease keeper: fence clock from the last success, one attempt in flight with a deadline, the three fence causes, one retry; tests with `jump` (a sleep with a healthy store keeps running, after a takeover fences, a hung store fences before 30 s, a renewal started at 19.99 s that hangs) (B1, L6).
-- [ ] 12. `whenFresh` gate wrapping the schedule and retry timer callbacks, the re-checks, the queue cleared at `stop()`; tests: the audit's stall reproduction, `pause()`/`update()`/`remove()`/`stop()` while a due is queued, a retry abandoned while queued, a dropped due seen as missed by the next holder (B2).
-- [ ] 13. `elapsed` renewal timer; a `setTime` back by an hour renews within 10 s (B3).
+- [x] 11. Lease keeper: fence clock from the last success, one attempt in flight with a deadline, the three fence causes, one retry; tests with `jump` (a sleep with a healthy store keeps running, after a takeover fences, a hung store fences before 30 s, a renewal started at 19.99 s that hangs) (B1, L6).
+- [x] 12. `whenFresh` gate wrapping the schedule and retry timer callbacks, the re-checks, the queue cleared at `stop()`; tests: the audit's stall reproduction, `pause()`/`update()`/`remove()`/`stop()` while a due is queued, a retry abandoned while queued, a dropped due seen as missed by the next holder (B2).
+- [x] 13. `elapsed` renewal timer; a `setTime` back by an hour renews within 10 s (B3).
 - [ ] 14. Final save: report and bound, `elapsed` pauses between tries (C2, B5).
 - [ ] 15. Remove before start keeps the entry (C3).
 - [ ] 16. `SqliteStore` and `FileStore` serialization errors; large task filters (C4).
@@ -644,3 +644,17 @@ reviewing design choices 5–10.
     before isn't missed.
   - **The multi-process test counts every `claim()` that returned,** not who still held the store later. The first version
     of the test passed with the lock removed; this one fails.
+- **2026-12-22, M3 (steps 11-13):**
+  - **`scheduler/lease-renewal.ts` has the renewing, the fence and the gate;** `lease-keeper.ts` keeps claiming and
+    releasing. `FENCE_AFTER_MS` is now `STALE_AFTER_MS`, since being stale no longer fences by itself.
+  - **A synchronous store renews synchronously,** without a promise in between. After a sleep, `FileStore` and
+    `SqliteStore` have answered before the due run's timer callback returns.
+  - **The second try comes only on a stale lease.** On a fresh one, the next tick is the second try. So a store that
+    fails from the start fences at 21 s instead of 20.
+  - **A deadline that fires much too late is extended once** (B1 didn't have this). A process that slept in the middle of
+    a renewal wakes with its deadline overdue, before the answer could be read, and would have fenced for nothing.
+  - **No queue to clear at `stop()`:** the re-checks do it. `stop()`, `pause()`, `update()` and `remove()` drop the timer
+    handle or the retry, so a queued function finds it gone. The queue goes when renewing stops.
+  - **The next tick is counted from the start of each renewal,** also one the gate started, so elapsed time counted in
+    ticks stays right.
+  - **The first renewal is counted from the claim's request** (L6): a claim that took 8 s is renewed 2 s later.

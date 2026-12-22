@@ -150,7 +150,7 @@ describe('leases: fencing', () => {
         expect(saves()).toBe(before);
     });
 
-    it('fences itself when no renewal succeeded for 20 s, reporting the failure once', async () => {
+    it('fences itself when no renewal succeeded for 20 s and one more try failed, reporting the failure once', async () => {
         const inner = createMemoryStateStore();
         let broken = false;
         const store = {
@@ -167,12 +167,13 @@ describe('leases: fencing', () => {
         expect(run.errors.map(error => error.message)).toEqual(['the store failed to renew the lease; trying again']);
         expect(run.scheduler.state).toBe('running');
         await run.clock.advance(10 * SECOND);
-        await run.clock.flush();
+        expect(run.scheduler.state).toBe('running');
+        await run.clock.advance(SECOND);
         expect(run.errors.map(error => error.message)).toEqual([
             'the store failed to renew the lease; trying again',
             'lost the store at the in-memory state store; stopping'
         ]);
-        expect(run.errors[1]?.cause).toMatchObject({ message: 'no lease renewal succeeded for 20s' });
+        expect(run.errors[1]?.cause).toMatchObject({ message: 'no lease renewal succeeded for 21s', cause: { message: 'disk gone' } });
         expect(run.scheduler.state).toBe('stopped');
     });
 
