@@ -44,7 +44,9 @@ hand**, and every later one by the workflow.
    npm publish --workspace packages/core --access public
    ```
    `prepack` builds the package first. A version published by hand has no provenance; later ones get it from CI.
-6. **Check it's live:** `npm view @research-and-develop/task-scheduler`, and install it in an empty folder.
+6. **Wait until it's live:** `npm view @research-and-develop/task-scheduler version` prints the new version, and it installs in
+   an empty folder. npm can take about 10 minutes. Don't tag before that: the workflow wouldn't find the version on
+   npm, would try to publish it itself, and would fail.
 7. **Tag the commit** you published from:
    ```sh
    git tag core-v0.1.0 && git push origin core-v0.1.0
@@ -61,7 +63,10 @@ hand**, and every later one by the workflow.
    | Organization or user | `research-and-develop` |
    | Repository | `task-scheduler` |
    | Workflow filename | `release.yml` |
-   | Environment | `npm` |
+   | Environment name | `npm` |
+   | Allowed actions | allow `npm publish` (a new publisher may only run `npm stage publish` by default) |
+
+   npm doesn't check these values when you save, and they can't be edited: delete the publisher and add it again.
 
 9. **Turn off token publishing.** In the same settings, set *Publishing access* to *Require two-factor
    authentication and disallow tokens*. Trusted publishing still works, and a leaked token can't publish.
@@ -95,8 +100,8 @@ hand**, and every later one by the workflow.
    git tag core-v0.1.1 && git push origin core-v0.1.1
    ```
 5. **Watch the Release run** in GitHub Actions. It checks the tag against `package.json`, runs the full check, examples
-   and smoke test, publishes, and creates the GitHub release. The npm page then shows the version with a provenance
-   badge.
+   and smoke test, publishes, and creates the GitHub release. If the `npm` environment has a required reviewer, it waits
+   for their approval first. About 10 minutes later the npm page shows the version, with a provenance badge.
 
 A pre-release version (`0.2.0-beta.1`) is published under the npm dist-tag `next`, so `npm install` keeps getting the
 latest stable version.
@@ -114,4 +119,5 @@ latest stable version.
   `npm deprecate @research-and-develop/task-scheduler@0.1.1 "<what's wrong; use 0.1.2>"`. Don't unpublish: npm
   restricts it, and the version number can never be used again anyway.
 - **The publish step says it isn't authorised:** compare the trusted publisher settings on npmjs.com with the
-  workflow's file name, the repository and the `environment:` in `release.yml`; all must match exactly.
+  workflow's file name, the repository and the `environment:` in `release.yml`; all must match exactly. Check too that
+  its allowed actions include `npm publish`, and that it hasn't expired (step 8).
